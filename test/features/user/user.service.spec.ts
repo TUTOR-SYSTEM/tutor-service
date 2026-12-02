@@ -140,7 +140,7 @@ describe('UserService', () => {
       expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.user.findMany).toHaveBeenCalledWith({
         where: { id: { in: ['a', 'b'] } },
-        select: { id: true, role: true, tutorId: true },
+        select: { id: true, role: true, tutorId: true, parentId: true },
       });
       expect(result).toEqual(rows);
     });

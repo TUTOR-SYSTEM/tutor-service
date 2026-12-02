@@ -53,6 +53,7 @@ describe('ClassService', () => {
       getSchedulesByClass: jest.fn().mockResolvedValue([]),
       getRecentSessionByClass: jest.fn().mockResolvedValue(null),
       getPublicTutor: jest.fn().mockResolvedValue(null),
+      getSessionFileGrants: jest.fn().mockResolvedValue([]),
     };
     notifier = { notifyUsers: jest.fn().mockResolvedValue(undefined) };
     userLink = {
@@ -951,6 +952,40 @@ describe('ClassService', () => {
       );
     });
 
+    it('notifies the parents of added students and the class tutor when an admin adds them', async () => {
+      const ADMIN_ID = OTHER_TUTOR_ID;
+      const PARENT_ID = '1d6c2a3e-6f5b-4c1e-9a7e-2f4b8c9d0e11';
+      repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID, name: 'Toán 9' });
+      repo.addStudents.mockResolvedValue([{ studentId: STUDENT_A }]);
+      user.getUserRolesByIds.mockResolvedValue([
+        { id: STUDENT_A, role: 'STUDENT', tutorId: null, parentId: PARENT_ID },
+      ]);
+
+      await service.addStudentsService({
+        userId: ADMIN_ID,
+        role: 'ADMIN',
+        classId: CLASS_ID,
+        data: { studentIds: [STUDENT_A] },
+      });
+
+      expect(notifier.notifyUsers).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'SYSTEM', recipients: [PARENT_ID], type: 'STUDENT', studentId: null }),
+      );
+      expect(notifier.notifyUsers).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'SYSTEM', recipients: [TUTOR_ID], type: 'TUTOR' }),
+      );
+    });
+
+    it('does not notify the tutor about students they added themselves', async () => {
+      repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID, name: 'Toán 9' });
+      repo.addStudents.mockResolvedValue([{ studentId: STUDENT_A }]);
+
+      await service.addStudentsService(input([STUDENT_A]));
+
+      const tutorCalls = notifier.notifyUsers.mock.calls.filter(([arg]) => arg.type === 'TUTOR');
+      expect(tutorCalls).toHaveLength(0);
+    });
+
     it('dedupes the requested ids before validating and inserting them', async () => {
       repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID });
       repo.addStudents.mockResolvedValue([{ studentId: STUDENT_A }, { studentId: STUDENT_B }]);
@@ -1148,6 +1183,30 @@ describe('ClassService', () => {
       expect(result.theoryCount).toBe(3);
       expect(result.exerciseCount).toBe(1);
       expect(result.lessons).toHaveLength(3);
+    });
+
+    it('shows a student only the files attached to a session, or all files once that lesson session is completed', async () => {
+      const LESSON_A = '5d1c2b9e-1a2b-4c3d-8e9f-0a1b2c3d4e51';
+      const LESSON_B = '5d1c2b9e-1a2b-4c3d-8e9f-0a1b2c3d4e52';
+      repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID, name: 'Toán 9', curriculumId: 'cur-1' });
+      repo.isEnrolled.mockResolvedValue(true);
+      repo.getMaterials.mockResolvedValue([
+        { id: LESSON_A, title: 'A', theoryUrls: [{ url: 'a1' }, { url: 'a2' }], exerciseUrls: [{ url: 'a3' }] },
+        { id: LESSON_B, title: 'B', theoryUrls: [{ url: 'b1' }], exerciseUrls: [] },
+      ]);
+      repo.getSessionFileGrants.mockResolvedValue([
+        { lessonId: LESSON_A, status: 'SCHEDULED', theoryUrls: [{ url: 'a1' }], exerciseUrls: [{ url: 'session-ex' }] },
+        { lessonId: LESSON_B, status: 'COMPLETED', theoryUrls: [], exerciseUrls: [] },
+      ]);
+
+      const res = await service.getClassMaterialsService({ userId: STUDENT_A, role: 'STUDENT', id: CLASS_ID });
+
+      expect(res.lessons[0].theoryUrls).toEqual([{ url: 'a1' }]);
+      // file bài tập gắn ở buổi học được hiện; file bài tập gắn ở bài học (chưa giao) thì ẩn
+      expect(res.lessons[0].exerciseUrls).toEqual([{ url: 'session-ex' }]);
+      expect(res.lessons[1].theoryUrls).toEqual([{ url: 'b1' }]);
+      expect(res.theoryCount).toBe(2);
+      expect(res.exerciseCount).toBe(1);
     });
 
     it('is reachable by an enrolled student', async () => {
