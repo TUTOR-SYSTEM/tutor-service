@@ -124,7 +124,7 @@ async function bootstrap() {
     'Bootstrap',
   );
 
-  const port = process.env.PORT ?? 8888;
+  const port = process.env.PORT ?? 4001;
   await app.listen(port);
   Logger.log(`[TUTOR] listening on port ${port}`, 'Bootstrap');
 }

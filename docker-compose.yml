@@ -1,75 +1,40 @@
+name: tutor
+
+# tutor-service only. Postgres/Redis/RabbitMQ live in gateway/docker-compose.system.yml, which creates the
+# shared 'app-network'. Start that stack first, then this service:
+#   docker compose --env-file docker.env up -d --build
+# Hostnames postgres/redis/rabbitmq only resolve while the system stack is running.
+
+x-infra-env: &infra-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: '5432'
+  REDIS_HOST: redis
+  REDIS_PORT: '6379'
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
+  USER_QUEUE: user_queue
+  TUTOR_QUEUE: tutor_queue
+  THIRD_QUEUE: third_queue
+
+x-db-env: &db-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
+
 services:
-  postgres:
-    image: docker.io/library/postgres:16-alpine
-    container_name: backends-postgres
+  tutor-service:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${TUTOR_GIT_COMMIT:-unknown}
     restart: unless-stopped
+    env_file: ./docker.env
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
-      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-    ports:
-      - '${POSTGRES_PORT:-5432}:5432'
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:?set POSTGRES_USER in .env} -d ${POSTGRES_DB:?set POSTGRES_DB in .env}']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - backend-net
-
-  redis:
-    image: docker.io/library/redis:7-alpine
-    container_name: backends-redis
-    restart: unless-stopped
-    ports:
-      - '${REDIS_PORT:-6380}:6379'
-    networks:
-      - backend-net
-
-  rabbitmq:
-    image: docker.io/library/rabbitmq:3-management-alpine
-    container_name: backends-rabbitmq
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in .env}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
-    ports:
-      - '${RABBITMQ_PORT:-5672}:5672'
-      - '${RABBITMQ_MANAGEMENT_PORT:-15672}:15672'
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-    healthcheck:
-      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - backend-net
-
-  rabbitmq-acl:
-    image: node:22-alpine
-    restart: 'no'
-    depends_on:
-      rabbitmq: { condition: service_healthy }
-    environment:
-      RABBITMQ_MGMT_URL: http://rabbitmq:15672
-      RABBITMQ_USER: ${RABBITMQ_USER:?set RABBITMQ_USER}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
-      RABBITMQ_GATEWAY_PASSWORD: ${RABBITMQ_GATEWAY_PASSWORD:?set RABBITMQ_GATEWAY_PASSWORD}
-      RABBITMQ_USER_SERVICE_PASSWORD: ${RABBITMQ_USER_SERVICE_PASSWORD:?set RABBITMQ_USER_SERVICE_PASSWORD}
-      RABBITMQ_TUTOR_PASSWORD: ${RABBITMQ_TUTOR_PASSWORD:?set RABBITMQ_TUTOR_PASSWORD}
-      RABBITMQ_THIRD_PASSWORD: ${RABBITMQ_THIRD_PASSWORD:?set RABBITMQ_THIRD_PASSWORD}
-    volumes:
-      - ./docker/rabbitmq/init-acl.mjs:/init-acl.mjs:ro
-    command: ['node', '/init-acl.mjs']
-    networks: [backend-net]
-
-volumes:
-  postgres_data:
-  rabbitmq_data:
+      <<: [*infra-env, *db-env]
+      RABBITMQ_URL: amqp://tutor_svc:${RABBITMQ_TUTOR_PASSWORD:?set RABBITMQ_TUTOR_PASSWORD}@rabbitmq:5672
+      PORT: '4002'
+      NODE_ENV: development
+    networks: [app-network]
 
 networks:
-  backend-net:
-    name: backend-net
+  app-network:
+    external: true
+    name: app-network
