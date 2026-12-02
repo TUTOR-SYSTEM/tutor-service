@@ -323,6 +323,14 @@ export class ClassRepository {
     }));
   }
 
+  /** Buổi học có gắn bài học của lớp: bài nào, trạng thái nào, và file tutor đã gắn vào buổi đó. */
+  async getSessionFileGrants({ classId }: { classId: string }) {
+    return this.prisma.classSession.findMany({
+      where: { classId, lessonId: { not: null } },
+      select: { lessonId: true, status: true, theoryUrls: true, exerciseUrls: true },
+    });
+  }
+
   async isEnrolled({ userId, classId }: { userId: string; classId: string }) {
     const row = await this.prisma.classStudent.findFirst({
       where: { classId, studentId: userId },

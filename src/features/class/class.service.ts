@@ -18,7 +18,10 @@ import {
 } from '@packages/entities/class';
 import { canActOnOwned, checkUuidValid, generateCode } from '@packages/helpers';
 import { UserService } from '../user/user.service';
-import { NotificationNotifier } from '../notification/notification.notifier';
+import {
+  NOTIFICATION_SYSTEM_ROLE,
+  NotificationNotifier,
+} from '../notification/notification.notifier';
 import { UserLinkClient } from './user-link.client';
 import { ERROR_MESSAGES } from 'src/data/constants';
 
@@ -118,8 +121,9 @@ export class ClassService {
       throw new BadRequestException(ERROR_MESSAGES.CLASS_END_BEFORE_START);
     }
 
+    let created: Awaited<ReturnType<ClassRepository['create']>>;
     try {
-      return await this.repo.create({ data });
+      created = await this.repo.create({ data });
     } catch (err) {
       // lost a race with a concurrent create: the unique index is the source of truth
       if (this.isUniqueViolation(err)) {
@@ -130,6 +134,8 @@ export class ClassService {
       }
       throw err;
     }
+    await this.notifyTutorAssigned({ actorId: userId, classData: created });
+    return created;
   }
 
   async updateClassService({
@@ -234,6 +240,11 @@ export class ClassService {
         );
       }
     }
+    if (uniqueIds) {
+      const newcomers = uniqueIds.filter((sid) => !currentIds.has(sid));
+      await this.notifyEnrolled({ actorId: userId, classData: updated, studentIds: newcomers });
+    }
+    if (tutorChanged) await this.notifyTutorAssigned({ actorId: userId, classData: updated });
     return updated;
   }
 
@@ -381,6 +392,83 @@ export class ClassService {
     return isOwner ? classData : this.toPublicClass(classData);
   }
 
+  /**
+   * Báo gia sư được phân công lớp (admin tạo lớp cho gia sư khác, hoặc đổi gia sư lớp).
+   * Không báo khi người thao tác chính là gia sư đó.
+   */
+  private async notifyTutorAssigned({
+    actorId,
+    classData,
+  }: {
+    actorId: string;
+    classData: { id: string; name: string; tutorId: string };
+  }) {
+    if (classData.tutorId === actorId) return;
+    await this.notifier.notifyUsers({
+      role: NOTIFICATION_SYSTEM_ROLE,
+      senderId: actorId,
+      recipients: [classData.tutorId],
+      type: 'TUTOR',
+      title: `Bạn được phân công dạy lớp ${classData.name}`,
+      content: `Bạn được phân công làm gia sư của lớp ${classData.name}.`,
+      redirectUrl: `/classes/${classData.id}`,
+    });
+  }
+
+  /**
+   * Báo khi học sinh được thêm vào lớp: học sinh, phụ huynh của họ, và gia sư lớp (khi người thao tác
+   * không phải gia sư đó, vd admin). Quyền đã kiểm ở trên nên gửi role SYSTEM.
+   */
+  private async notifyEnrolled({
+    actorId,
+    classData,
+    studentIds,
+  }: {
+    actorId: string;
+    classData: { id: string; name: string; tutorId: string };
+    studentIds: string[];
+  }) {
+    if (studentIds.length === 0) return;
+    const rows = await this.user.getUserRolesByIds(studentIds);
+    const parentIds = rows.map((row) => row.parentId);
+    const redirectUrl = `/classes/${classData.id}`;
+    const tasks = [
+      this.notifier.notifyUsers({
+        role: NOTIFICATION_SYSTEM_ROLE,
+        senderId: actorId,
+        recipients: studentIds,
+        type: 'STUDENT',
+        title: `Bạn đã được thêm vào lớp ${classData.name}`,
+        content: `Bạn đã được thêm vào lớp ${classData.name}.`,
+        redirectUrl,
+      }),
+      this.notifier.notifyUsers({
+        role: NOTIFICATION_SYSTEM_ROLE,
+        senderId: actorId,
+        recipients: parentIds,
+        type: 'STUDENT',
+        studentId: null,
+        title: `Con của bạn đã được thêm vào lớp ${classData.name}`,
+        content: `Con của bạn đã được thêm vào lớp ${classData.name}.`,
+        redirectUrl,
+      }),
+    ];
+    if (classData.tutorId !== actorId) {
+      tasks.push(
+        this.notifier.notifyUsers({
+          role: NOTIFICATION_SYSTEM_ROLE,
+          senderId: actorId,
+          recipients: [classData.tutorId],
+          type: 'TUTOR',
+          title: `Có ${studentIds.length} học sinh mới trong lớp ${classData.name}`,
+          content: `${studentIds.length} học sinh đã được thêm vào lớp ${classData.name}.`,
+          redirectUrl,
+        }),
+      );
+    }
+    await Promise.all(tasks);
+  }
+
   // add one student (studentIds of length 1) or bulk students into a single class
   async addStudentsService({
     userId,
@@ -430,15 +518,7 @@ export class ClassService {
     await this.userLink.linkStudentsToTutor({ id: userId, role }, { classId, studentIds });
     const addedIds = inserted.map((row) => row.studentId);
 
-    await this.notifier.notifyUsers({
-      role,
-      senderId: userId,
-      recipients: addedIds,
-      type: 'STUDENT',
-      title: `Bạn đã được thêm vào lớp ${classData.name}`,
-      content: `Bạn đã được thêm vào lớp ${classData.name}.`,
-      redirectUrl: `/classes/${classId}`,
-    });
+    await this.notifyEnrolled({ actorId: userId, classData, studentIds: addedIds });
 
     return {
       classId,
@@ -534,11 +614,63 @@ export class ClassService {
       return { class: classSummary, lessons: [], theoryCount: 0, exerciseCount: 0 };
     }
 
-    const lessons = await this.repo.getMaterials({ curriculumId: classData.curriculumId });
+    const allLessons = await this.repo.getMaterials({ curriculumId: classData.curriculumId });
+    const lessons = canActOnOwned({ userId, role }, classData.tutorId)
+      ? allLessons
+      : await this.visibleMaterialsFor(id, allLessons);
     const theoryCount = lessons.reduce((n, l) => n + (l.theoryUrls?.length ?? 0), 0);
     const exerciseCount = lessons.reduce((n, l) => n + (l.exerciseUrls?.length ?? 0), 0);
 
     return { class: classSummary, lessons, theoryCount, exerciseCount };
+  }
+
+  /**
+   * Học sinh/phụ huynh chỉ thấy file của bài khi tutor đã gắn file đó vào một buổi học của lớp,
+   * hoặc khi có buổi học của bài đó đã kết thúc (COMPLETED) — khi đó hiện toàn bộ file của bài.
+   */
+  private async visibleMaterialsFor<
+    T extends { id: string; theoryUrls: unknown; exerciseUrls: unknown },
+  >(classId: string, lessons: T[]) {
+    const grants = await this.repo.getSessionFileGrants({ classId });
+    const fileUrls = (files: unknown): string[] =>
+      Array.isArray(files)
+        ? files
+            .map((f) => (f as { url?: unknown } | null)?.url)
+            .filter((u): u is string => typeof u === 'string')
+        : [];
+    return lessons.map((lesson) => {
+      const own = grants.filter((g) => g.lessonId === lesson.id);
+      const released = own.some((g) => g.status === 'COMPLETED');
+      const assigned = new Set(
+        own.flatMap((g) => [...fileUrls(g.theoryUrls), ...fileUrls(g.exerciseUrls)]),
+      );
+      const keep = (files: unknown): unknown[] => {
+        if (!Array.isArray(files)) return [];
+        const list: unknown[] = files;
+        if (released) return list;
+        return list.filter((f) => assigned.has((f as { url?: string } | null)?.url ?? ''));
+      };
+      // File tutor tải lên ở chính buổi học (không hủy) cũng là file đã giao cho học sinh.
+      const sessionFiles = (key: 'theoryUrls' | 'exerciseUrls'): unknown[] =>
+        own
+          .filter((g) => g.status !== 'CANCELLED')
+          .flatMap((g) => (Array.isArray(g[key]) ? (g[key] as unknown[]) : []));
+      const merge = (base: unknown[], extra: unknown[]): unknown[] => {
+        const seen = new Set(fileUrls(base));
+        const added = extra.filter((f) => {
+          const u = (f as { url?: string } | null)?.url ?? '';
+          if (!u || seen.has(u)) return false;
+          seen.add(u);
+          return true;
+        });
+        return [...base, ...added];
+      };
+      return {
+        ...lesson,
+        theoryUrls: merge(keep(lesson.theoryUrls), sessionFiles('theoryUrls')),
+        exerciseUrls: merge(keep(lesson.exerciseUrls), sessionFiles('exerciseUrls')),
+      };
+    });
   }
 
   // aggregated overview for the STUDENT/PARENT "watch" page: class + recent session + weekly
