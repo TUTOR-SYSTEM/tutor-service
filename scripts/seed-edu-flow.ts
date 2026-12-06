@@ -4,12 +4,12 @@
  * login → class → curriculum → chapter → lesson → session → exercise
  *
  * Usage: bun scripts/seed-edu-flow.ts
- * Requires the dev server to be running (port 8888).
+ * Requires the dev server to be running (port 4001).
  */
 import 'dotenv/config';
 import { createPrisma } from './lib/prisma';
 
-const BASE = 'http://localhost:8888';
+const BASE = 'http://localhost:4001';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 const TUTOR_EMAIL = 'dang04223@gmail.com';
@@ -48,10 +48,10 @@ async function main() {
   const gradeId = grade.id;
 
   // 1. Login
-  const auth = await post<{ accessToken: string; user: { id: string } }>(
-    '/auth/login',
-    { email: TUTOR_EMAIL, password: TUTOR_PASSWORD },
-  );
+  const auth = await post<{ accessToken: string; user: { id: string } }>('/auth/login', {
+    email: TUTOR_EMAIL,
+    password: TUTOR_PASSWORD,
+  });
   const token = auth.accessToken;
   const tutorId = auth.user.id;
   log('login', tutorId);

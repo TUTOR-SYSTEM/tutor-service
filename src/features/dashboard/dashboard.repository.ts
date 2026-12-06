@@ -66,6 +66,102 @@ export class DashboardRepository {
     return Prisma.sql`SELECT class_id FROM class_students WHERE student_id = ${userId}::uuid`;
   }
 
+  /** ADMIN: every class in the system. */
+  allClassScope(): ClassScope {
+    return Prisma.sql`SELECT id FROM classes`;
+  }
+
+  /** PARENT: class ids the parent's children are enrolled in. */
+  childClassScope(parentId: string): ClassScope {
+    return Prisma.sql`SELECT cs.class_id FROM class_students cs
+      INNER JOIN users u ON u.id = cs.student_id
+      WHERE u.parent_id = ${parentId}::uuid`;
+  }
+
+  /** PARENT: sql filter on `student_id` restricting rows to the parent's children. */
+  childStudentFilter(parentId: string): Prisma.Sql {
+    return Prisma.sql`AND student_id IN (SELECT id FROM users WHERE parent_id = ${parentId}::uuid)`;
+  }
+
+  /** STUDENT: sql filter on `student_id` restricting rows to one student. */
+  ownStudentFilter(studentId: string): Prisma.Sql {
+    return Prisma.sql`AND student_id = ${studentId}::uuid`;
+  }
+
+  /** Filter on `exercises` rows for the viewer's role (ADMIN: all, TUTOR: own grading, else student side). */
+  exerciseFilter(kind: 'ADMIN' | 'TUTOR' | 'STUDENT' | 'PARENT', userId: string): Prisma.Sql {
+    switch (kind) {
+      case 'ADMIN':
+        return Prisma.sql`TRUE`;
+      case 'TUTOR':
+        return Prisma.sql`tutor_id = ${userId}::uuid`;
+      case 'STUDENT':
+        return Prisma.sql`student_id = ${userId}::uuid`;
+      case 'PARENT':
+        return Prisma.sql`student_id IN (SELECT id FROM users WHERE parent_id = ${userId}::uuid)`;
+    }
+  }
+
+  async countChildren(parentId: string): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<{ total: number }[]>`
+      SELECT count(*)::int AS total FROM users WHERE parent_id = ${parentId}::uuid`;
+    return Number(row?.total ?? 0);
+  }
+
+  /** TUTOR: students assigned to this tutor (`users.tutor_id`), not class enrolment. */
+  async countManagedStudents(tutorId: string): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<{ total: number }[]>`
+      SELECT count(*)::int AS total FROM users
+      WHERE tutor_id = ${tutorId}::uuid AND role = 'STUDENT'`;
+    return Number(row?.total ?? 0);
+  }
+
+  /** ADMIN: user counts by role/active state and new accounts this month. */
+  async getUserStats(monthStart: Date): Promise<{
+    total: number;
+    active: number;
+    newThisMonth: number;
+    byRole: Record<'ADMIN' | 'TUTOR' | 'STUDENT' | 'PARENT', number>;
+  }> {
+    const rows = await this.prisma.$queryRaw<{ role: string; total: number; active: number }[]>`
+      SELECT role::text AS role, count(*)::int AS total,
+             (count(*) FILTER (WHERE is_active IS TRUE))::int AS active
+      FROM users GROUP BY role`;
+    const [fresh] = await this.prisma.$queryRaw<{ total: number }[]>`
+      SELECT count(*)::int AS total FROM users WHERE created_at >= ${monthStart}`;
+    const byRole = { ADMIN: 0, TUTOR: 0, STUDENT: 0, PARENT: 0 };
+    let total = 0;
+    let active = 0;
+    for (const r of rows) {
+      total += Number(r.total);
+      active += Number(r.active);
+      if (r.role in byRole) byRole[r.role as keyof typeof byRole] = Number(r.total);
+    }
+    return { total, active, newThisMonth: Number(fresh?.total ?? 0), byRole };
+  }
+
+  /**
+   * Assignment counts for a scope filter (ADMIN: none, TUTOR: `tutor_id`, STUDENT/PARENT: student).
+   * `toGrade` = submitted and waiting for a grade; `pending` = assigned or sent back for resubmit.
+   */
+  async getExerciseStats(filter: Prisma.Sql): Promise<{
+    pending: number;
+    toGrade: number;
+    graded: number;
+  }> {
+    const [row] = await this.prisma.$queryRaw<{ pending: number; toGrade: number; graded: number }[]>`
+      SELECT
+        (count(*) FILTER (WHERE status IN ('ASSIGNED', 'RESUBMIT')))::int AS "pending",
+        (count(*) FILTER (WHERE status = 'SUBMITTED'))::int AS "toGrade",
+        (count(*) FILTER (WHERE status = 'GRADED'))::int AS "graded"
+      FROM exercises WHERE ${filter}`;
+    return {
+      pending: Number(row?.pending ?? 0),
+      toGrade: Number(row?.toGrade ?? 0),
+      graded: Number(row?.graded ?? 0),
+    };
+  }
+
   async countClasses(scope: ClassScope): Promise<number> {
     const [row] = await this.prisma.$queryRaw<{ total: number }[]>`
       SELECT count(*)::int AS total FROM classes WHERE id IN (${scope})`;
@@ -174,14 +270,11 @@ export class DashboardRepository {
     return Number(row?.total ?? 0);
   }
 
-  /** OVERDUE + UNPAID tuition totals in one grouped query (optionally for one student). */
+  /** OVERDUE + UNPAID tuition totals in one grouped query (optionally narrowed by `studentFilter`). */
   async getTuitionSums(
     scope: ClassScope,
-    studentId?: string,
+    studentFilter: Prisma.Sql = Prisma.empty,
   ): Promise<Record<'OVERDUE' | 'UNPAID', { total: number; count: number }>> {
-    const studentFilter = studentId
-      ? Prisma.sql`AND student_id = ${studentId}::uuid`
-      : Prisma.empty;
     const rows = await this.prisma.$queryRaw<{ status: string; total: number; count: number }[]>`
       SELECT status::text AS status, coalesce(sum(amount), 0)::float8 AS total, count(*)::int AS count
       FROM tuitions
