@@ -1,6 +1,6 @@
 import { Controller } from '@nestjs/common';
-import { MessagePattern, Payload } from '@nestjs/microservices';
-import type { ChatDto, GetHistoryQueryDto } from '@packages/entities/ai-chat';
+// import { MessagePattern, Payload } from '@nestjs/microservices';
+// import type { ChatDto, GetHistoryQueryDto } from '@packages/entities/ai-chat';
 import { AgentsService } from './agents.service';
 
 /**
@@ -13,18 +13,19 @@ import { AgentsService } from './agents.service';
 export class AgentsRpcController {
   constructor(private readonly agentsService: AgentsService) {}
 
-  @MessagePattern('ai.chat')
-  chat(@Payload() payload: { userId: string; data: ChatDto }) {
-    return this.agentsService.chat(payload);
-  }
+  // TEMP DISABLED (2026-12-06): paid Claude Agent SDK calls. Re-enable after rate limit + role check.
+  //   @MessagePattern('ai.chat')
+  //   chat(@Payload() payload: { userId: string; data: ChatDto }) {
+  //     return this.agentsService.chat(payload);
+  //   }
 
-  @MessagePattern('ai.history')
-  getHistory(@Payload() payload: { userId: string; query: GetHistoryQueryDto }) {
-    return this.agentsService.getHistory(payload);
-  }
+  //   @MessagePattern('ai.history')
+  //   getHistory(@Payload() payload: { userId: string; query: GetHistoryQueryDto }) {
+  //     return this.agentsService.getHistory(payload);
+  //   }
 
-  @MessagePattern('ai.clearHistory')
-  clearHistory(@Payload() payload: { userId: string }) {
-    return this.agentsService.clearHistory(payload);
-  }
+  //   @MessagePattern('ai.clearHistory')
+  //   clearHistory(@Payload() payload: { userId: string }) {
+  //     return this.agentsService.clearHistory(payload);
+  //   }
 }

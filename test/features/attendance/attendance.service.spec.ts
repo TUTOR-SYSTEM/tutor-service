@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ERROR_MESSAGES } from 'src/data/constants';
 import { AttendanceService } from 'src/features/attendance/attendance.service';
@@ -136,6 +136,20 @@ describe('AttendanceService', () => {
 
       await expect(service.upsertAttendanceService({ userId: TUTOR_ID, data })).rejects.toThrow(
         new ForbiddenException(ERROR_MESSAGES.ATTENDANCE_MARK_NOT_ALLOWED),
+      );
+      expect(repo.upsert).not.toHaveBeenCalled();
+    });
+
+    it('blocks attendance changes once the session is COMPLETED', async () => {
+      sessionService.getSessionService.mockResolvedValue({
+        id: SESSION_ID,
+        classId: CLASS_ID,
+        status: 'COMPLETED',
+        class: { tutorId: TUTOR_ID },
+      });
+
+      await expect(service.upsertAttendanceService({ userId: TUTOR_ID, data })).rejects.toThrow(
+        new ConflictException(ERROR_MESSAGES.ATTENDANCE_SESSION_ENDED),
       );
       expect(repo.upsert).not.toHaveBeenCalled();
     });

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { resolveJwtAccessSecret } from './packages/configs/jwt-sign.config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DatabaseModule } from './database/database.module';
@@ -49,9 +50,12 @@ import { RmqModule } from './features/rabbitmq/rmq.module';
     AgentsModule,
     ReportModule,
     ChatModule,
-    JwtModule.register({
-      secret: process.env.JWT_SECRET,
-      signOptions: { expiresIn: '1h' },
+    JwtModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        secret: resolveJwtAccessSecret(config),
+        signOptions: { expiresIn: '1h' },
+      }),
     }),
   ],
   controllers: [AppController],

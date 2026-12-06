@@ -7,3 +7,4 @@ export * from './file.helper';
 export * from './date.helper';
 export * from './actor.helper';
 export * from './subject-code.helper';
+export * from './unaccent-search.helper';

@@ -545,6 +545,8 @@ model Notification {
   class   Class? @relation(fields: [classId], references: [id], onDelete: Cascade)
   student User?  @relation("NotificationStudent", fields: [studentId], references: [id], onDelete: Cascade)
 
+  @@index([userId, createdAt], map: "notifications_user_id_created_at_idx")
+  @@index([senderId], map: "notifications_sender_id_idx")
   @@map("notifications")
 }
 

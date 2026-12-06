@@ -1,7 +1,7 @@
 name: tutor
 
 # tutor-service only. Postgres/Redis/RabbitMQ live in gateway/docker-compose.system.yml, which creates the
-# shared 'app-network'. Start that stack first, then this service:
+# shared 'tutor-app'. Start that stack first, then this service:
 #   docker compose --env-file docker.env up -d --build
 # Hostnames postgres/redis/rabbitmq only resolve while the system stack is running.
 
@@ -30,11 +30,11 @@ services:
     environment:
       <<: [*infra-env, *db-env]
       RABBITMQ_URL: amqp://tutor_svc:${RABBITMQ_TUTOR_PASSWORD:?set RABBITMQ_TUTOR_PASSWORD}@rabbitmq:5672
-      PORT: '4002'
+      PORT: '4001'
       NODE_ENV: development
     networks: [app-network]
 
 networks:
   app-network:
     external: true
-    name: app-network
+    name: tutor-app
