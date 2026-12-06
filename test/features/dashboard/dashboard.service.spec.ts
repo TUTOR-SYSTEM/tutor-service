@@ -28,6 +28,20 @@ describe('DashboardService', () => {
       tutorClassScope: jest.fn().mockReturnValue('TUTOR_SCOPE'),
       countClasses: jest.fn().mockResolvedValue(3),
       countStudents: jest.fn().mockResolvedValue(12),
+      allClassScope: jest.fn().mockReturnValue('ALL_SCOPE'),
+      childClassScope: jest.fn().mockReturnValue('CHILD_SCOPE'),
+      ownStudentFilter: jest.fn().mockReturnValue('OWN_FILTER'),
+      childStudentFilter: jest.fn().mockReturnValue('CHILD_FILTER'),
+      exerciseFilter: jest.fn().mockReturnValue('EXERCISE_FILTER'),
+      countChildren: jest.fn().mockResolvedValue(0),
+      countManagedStudents: jest.fn().mockResolvedValue(12),
+      getUserStats: jest.fn().mockResolvedValue({
+        total: 0,
+        active: 0,
+        newThisMonth: 0,
+        byRole: { ADMIN: 0, TUTOR: 0, STUDENT: 0, PARENT: 0 },
+      }),
+      getExerciseStats: jest.fn().mockResolvedValue({ pending: 0, toGrade: 0, graded: 0 }),
       getSessionStats: jest.fn().mockResolvedValue({
         total: 8,
         completed: 5,
@@ -87,7 +101,7 @@ describe('DashboardService', () => {
 
       expect(repo.tutorClassScope).toHaveBeenCalledWith(USER_ID);
       expect(repo.studentClassScope).not.toHaveBeenCalled();
-      expect(repo.countStudents).toHaveBeenCalledWith('TUTOR_SCOPE');
+      expect(repo.countManagedStudents).toHaveBeenCalledWith(USER_ID);
       expect(result.role).toBe('TUTOR');
       expect(result.stats).toMatchObject({
         classesCount: 3,
@@ -105,7 +119,9 @@ describe('DashboardService', () => {
 
       expect(result.stats.overdueTuitionCount).toBe(2);
       expect(result.stats.unpaidTuitionAmount).toBe(150);
-      expect(repo.getTuitionSums).toHaveBeenCalledWith('TUTOR_SCOPE', undefined);
+      // tutor view: no student filter, so the sql filter is empty
+      expect(repo.getTuitionSums.mock.calls[0][0]).toBe('TUTOR_SCOPE');
+      expect(repo.getTuitionSums.mock.calls[0][1].values).toEqual([]);
     });
 
     it('returns today and upcoming schedules from the repository', async () => {
@@ -182,7 +198,7 @@ describe('DashboardService', () => {
     it('scopes tuition to the student and counts both overdue and unpaid as owed', async () => {
       const result = await service.getOverview(USER_ID);
 
-      expect(repo.getTuitionSums).toHaveBeenCalledWith('STUDENT_SCOPE', USER_ID);
+      expect(repo.getTuitionSums).toHaveBeenCalledWith('STUDENT_SCOPE', 'OWN_FILTER');
       expect(result.stats.unpaidTuitionAmount).toBe(450);
     });
   });

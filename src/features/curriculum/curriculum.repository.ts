@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isRecordNotFound } from '../../database/prisma.service';
 import { type CreateCurriculumDto, UpdateCurriculumDto } from '@packages/entities';
-import { buildListWhereClause, buildPagination } from '@packages/helpers';
+import { buildPagination, findIdsByUnaccentSearch } from '@packages/helpers';
 
 @Injectable()
 export class CurriculumRepository {
@@ -36,10 +36,16 @@ export class CurriculumRepository {
     limit?: number;
     search?: string;
   }) {
-    const where = buildListWhereClause({
-      search,
-      searchFields: ['subject', 'code'],
-    }) as Prisma.CurriculumWhereInput | undefined;
+    const ids = search?.trim()
+      ? await findIdsByUnaccentSearch(this.prisma, {
+          table: 'curriculums',
+          columns: ['title', 'code'],
+          search,
+        })
+      : undefined;
+    const where: Prisma.CurriculumWhereInput | undefined = ids
+      ? { id: { in: ids } }
+      : undefined;
 
     const pageNumber = Number(page);
     const limitNumber = Number(limit);

@@ -44,7 +44,7 @@ this is now an education / tutoring domain.)
 - **Chat socket auth**: `ChatGateway.handleConnection` must mirror `JwtAuthGuard`: user exists and
   `isActive !== false`, the token's `sid` is live in redis (`redis.exists` via `RmqProducer`, fail
   closed unless `SESSION_CHECK_FAIL_OPEN=true`), and the socket is disconnected when the token's
-  `exp` passes.
+  `exp` passes. Each `message:send` re-checks the session (`sid`) in redis and disconnects the socket if it was revoked (logout, password change, deactivation), so a socket cannot outlive its session.
 - **Exercise answer key**: `answerKeyUrls` is hidden (`ExerciseService.hideAnswerKey`) from anyone but
   the exercise's tutor/ADMIN until status is `GRADED`. Apply it to every service method that
   returns an exercise to a student/parent.

@@ -5,7 +5,7 @@
 ```
 tutor-service/
 ├── src/
-│   ├── main.ts                    # Bootstrap: CORS, interceptors, filters, RMQ listener (tutor_queue), listen (port 8888)
+│   ├── main.ts                    # Bootstrap: CORS, interceptors, filters, RMQ listener (tutor_queue), listen (port 4001)
 │   ├── app.module.ts              # Root module (imports all feature modules)
 │   ├── app.controller.ts          # Health-check controller
 │   ├── app.service.ts             # Health-check service
@@ -58,9 +58,9 @@ also has a `{name}.rpc.controller.ts` (see RPC status below).
 ## RPC status
 
 `gateway` reserves a `TUTOR_SERVICE` client (`tutor_queue`) and this repo's `main.ts` starts an
-RMQ listener on that queue. **All 12 owned features have `@MessagePattern` responders**
+RMQ listener on that queue. **All 14 owned features have `@MessagePattern` responders** (`api-routes` and `course-progress` added 2026-12-06)
 (`class`, `curriculum`, `chapter`, `lesson`, `tuition`, `schedule`, `session`, `exercise`,
-`attendance`, `dashboard`, `agents`, `report`) — this service is reachable from `gateway`.
+`attendance`, `dashboard`, `agents`, `report`, `api-routes`, `course-progress`) — this service is reachable from `gateway`.
 `chat` stays realtime-only (`chat.gateway.ts`, Socket.IO), no RPC responder. `tutor-settings`
 adds `settings.*` patterns (RPC only, no HTTP controller). See
 `../.claude/rules/architecture.md` and the `add-rpc-endpoint` skill for adding a new pattern.
@@ -70,7 +70,7 @@ adds `settings.*` patterns (RPC only, no HTTP controller). See
 | Variable                      | Description                    |
 | ----------------------------- | ------------------------------- |
 | `NODE_ENV`                    | Environment mode                |
-| `PORT`                        | Server port (default `8888`)    |
+| `PORT`                        | Server port (default `4001`)    |
 | `DATABASE_URL`                | Postgres connection URL         |
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Must match `gateway`/`user` |
 | `JWT_ACCESS_EXPIRES_SECONDS` / `JWT_REFRESH_EXPIRES_SECONDS` | Token TTLs |

@@ -580,7 +580,10 @@ export class ClassService {
     if (!canActOnOwned({ userId, role }, classData.tutorId))
       throw new NotFoundException(ERROR_MESSAGES.CLASS_NOT_FOUND);
 
-    // deleting cascades to tuitions, attendances, sessions and schedules: keep financial history
+    // deleting cascades to enrollments, attendances, sessions and schedules: the class must be
+    // empty first, and its financial history must be kept.
+    if (await this.repo.hasStudents({ classId: id }))
+      throw new ConflictException(ERROR_MESSAGES.CLASS_HAS_STUDENTS);
     if (await this.repo.hasTuitionHistory({ classId: id }))
       throw new ConflictException(ERROR_MESSAGES.CLASS_HAS_TUITION_HISTORY);
 

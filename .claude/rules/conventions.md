@@ -16,9 +16,9 @@
   `RolesGuard` from `@packages/guards`) for admin-only ones. `AdminRoleGuard` is also available
   in `@packages/guards`. Read the acting user with `@CurrentUser()` from `@packages/decorators`
   (returns the JWT payload; use `user.id`). **No fallback JWT secret**: read it only through
-  `resolveJwtAccessSecret(configService)` (`@packages/configs/jwt-sign.config`), which throws when
+  `resolveJwtAccessSecret(configService)` (`@packages/configs/jwt-sign.config`) — including the `JwtModule` registrations in `app.module.ts` and `chat.module.ts` (`registerAsync`), so module and guard share one source. It throws when
   `JWT_ACCESS_SECRET`/`JWT_SECRET` is unset. Nothing is `@Public()` except health — the demo
-  `POST /run` (agents) now needs a JWT because every call starts a paid Claude session.
+  The agents AI endpoints (`POST /run`, RPC `ai.chat`/`ai.history`/`ai.clearHistory`) are temporarily commented out (2026-12-06) because every call starts a paid Claude session. Re-enable only after a per-user rate limit and a role check on `ai.chat`.
 - **Zod `update` schemas**: Zod 4's `.partial()` KEEPS the `.default(...)` of wrapped fields, so
   `createX.partial()` makes an update that omits a field overwrite it with the default (tuition
   `status`→UNPAID, class `tuition/status/format`→0/OPEN/OFFLINE, schedule `format`, chapter/lesson

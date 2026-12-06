@@ -30,7 +30,11 @@ export class ApiRoutesService {
     return { ...catalog, items };
   }
 
-  getResults() {
+  /** Results hold checklist docs for the whole catalog: staff only, fail closed on a missing role. */
+  getResults({ role }: { role?: string } = {}) {
+    if (role === undefined || !SOURCE_VIEW_ROLES.has(role)) {
+      throw new ForbiddenException('FORBIDDEN_ROLE');
+    }
     return this.repository.listResults();
   }
 
