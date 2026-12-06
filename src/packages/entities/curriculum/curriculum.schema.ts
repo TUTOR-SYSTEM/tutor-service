@@ -13,9 +13,12 @@ export const createCurriculumSchema = z.object({
       message: 'Curriculum code must be like MAT-463 (3 letters, 3 digits) or 6 characters',
     }),
   grade: z.union([z.string(), z.number()]).transform((value) => Number(value)),
-  courseTime: z.string({ message: 'Course time must be string ...' }),
+  courseTime: z
+    .string({ message: 'Course time must be string ...' })
+    .regex(/^\d{4}-\d{4}$/, { message: 'Năm học phải có dạng 2026-2027' }),
   description: z.string().optional(),
-  gradesId: z.string().uuid('Invalid grade ID'),
+  // grade_id is nullable in the DB (prisma `gradesId String?`); gateway sends it optional too.
+  gradesId: z.string().uuid('Invalid grade ID').optional(),
 });
 
 export const updateCurriculumSchema = createCurriculumSchema.partial();

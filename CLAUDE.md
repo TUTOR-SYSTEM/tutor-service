@@ -48,7 +48,7 @@ already kept in sync with the real domain — this `CLAUDE.md` was not, until no
 | Framework        | NestJS 11                                                |
 | Language         | TypeScript 5 (strictNullChecks only)                     |
 | Database         | PostgreSQL via Prisma ORM (`@prisma/client`, schema in `prisma/schema.prisma`) |
-| Inter-service    | RabbitMQ — `@nestjs/microservices` RMQ listener on `tutor_queue` is wired up in `main.ts` and every feature except `chat`/`user` has a `{name}.rpc.controller.ts` responder (12 features — see architecture.md) |
+| Inter-service    | RabbitMQ — `@nestjs/microservices` RMQ listener on `tutor_queue` is wired up in `main.ts` and every feature except `chat`/`user` has a `{name}.rpc.controller.ts` responder (14 features — see architecture.md) |
 | Authentication   | Passport JWT (access + refresh), same secrets as `gateway`/`user` |
 | Validation       | Zod v4 (via custom `ZodValidationPipe`)                  |
 | API Docs         | @nestjs/swagger (note: title/description in `main.ts` still say "financial management system" — stale, harmless) |
@@ -137,7 +137,7 @@ starts an RMQ microservice listener on that same queue. Every owned feature has 
 `{name}.rpc.controller.ts` with `@MessagePattern('<feature>.<methodName>')` handlers
 (`@UseFilters(RpcExceptionFilter)`, from `@packages/filters`) delegating to the same
 `*Service` class its HTTP controller uses — `class`, `curriculum`, `chapter`, `lesson`,
-`tuition`, `schedule`, `session`, `exercise`, `attendance`, `dashboard`, `agents`, `report`.
+`tuition`, `schedule`, `session`, `exercise`, `attendance`, `dashboard`, `agents`, `report`, `api-routes`, `course-progress`.
 `chat` is realtime (Socket.IO `chat.gateway.ts`) and intentionally has no RPC responder;
 `src/features/user/*` is an internal read-only lookup against the shared `users` table (no
 controller, no RPC — see its own doc comment) rather than an owned domain feature. Use the
@@ -148,7 +148,7 @@ controller, no RPC — see its own doc comment) rather than an owned domain feat
 | Variable                      | Description                    |
 | ----------------------------- | ------------------------------- |
 | `NODE_ENV`                    | Environment mode                |
-| `PORT`                        | Server port (default `8888` — must be unique when running alongside the other 3 services) |
+| `PORT`                        | Server port (default `4001` — must be unique when running alongside the other 3 services) |
 | `SERVICE_HOST`                | Optional service address reported in request logs (`host`), e.g. `tutor-service:50051` (default `tutor-service:${PORT}`) |
 | `DATABASE_URL`                | Postgres connection URL         |
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Must match `user`/`gateway`'s secrets |

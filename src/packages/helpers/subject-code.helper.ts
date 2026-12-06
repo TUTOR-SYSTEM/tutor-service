@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+
 /**
  * English display name per subject (key = Vietnamese name used by the FE `SUBJECT_OPTIONS`).
  * The curriculum code prefix is derived from the English name, e.g. Mathematics → `MAT`.
@@ -36,7 +38,7 @@ export function buildSubjectCodePrefix(subject?: string | null): string {
 
 /** Random 3-digit suffix, `000`–`999`. */
 export function generateSubjectCodeSuffix(): string {
-  return String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+  return String(randomInt(1000)).padStart(3, '0');
 }
 
 /** Candidate subject code `PREFIX-NNN`, e.g. `MAT-463`. Uniqueness is checked by the caller. */

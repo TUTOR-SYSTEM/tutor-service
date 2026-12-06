@@ -28,6 +28,7 @@ type AuthenticatedSocket = Socket & {
   userId?: string;
   userRole?: string;
   userEmail?: string;
+  sessionId?: string;
 };
 
 @WebSocketGateway({
@@ -135,6 +136,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.userId = userId;
       client.userRole = decoded.role;
       client.userEmail = decoded.email;
+      client.sessionId = decoded.sid;
 
       const sockets = this.onlineUsers.get(userId) ?? new Set<string>();
       const wasOffline = sockets.size === 0;
@@ -145,9 +147,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.server.emit('user:status', { userId, status: 'online' });
       }
 
-      console.log(`[WS] User connected: ${userId} (${client.id})`);
+      this.logger.log(`[WS] User connected (${client.id})`);
     } catch (error) {
-      console.error('[WS] Connection error:', error);
+      this.logger.warn(`[WS] Connection error: ${String(error)}`);
       client.disconnect();
     }
   }
@@ -167,7 +169,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.onlineUsers.delete(client.userId);
         this.server.emit('user:status', { userId: client.userId, status: 'offline' });
       }
-      console.log(`[WS] User disconnected: ${client.userId} (${client.id})`);
+      this.logger.log(`[WS] User disconnected (${client.id})`);
     }
   }
 
@@ -177,6 +179,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { conversationId: string; content: string },
   ) {
     if (!client.userId) return;
+
+    // a revoked session (logout, password change, deactivation) must not keep sending
+    if (!(await this.isSessionLive(client.userId, client.sessionId))) {
+      client.disconnect();
+      return { event: 'message:error', data: { error: 'Session expired' } };
+    }
 
     if (!this.allowMessageSend(client.id)) {
       return { event: 'message:error', data: { error: 'Too many messages, slow down' } };
@@ -206,7 +214,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       return { event: 'message:sent', data: { messageId: message.id, status: 'delivered' } };
     } catch (error) {
-      console.error('[WS] Error sending message:', error);
+      this.logger.error(`[WS] Error sending message: ${String(error)}`);
       return { event: 'message:error', data: { error: 'Failed to send message' } };
     }
   }

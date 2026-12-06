@@ -161,3 +161,17 @@ export const attendanceUpsertPayloadSchema = z.object({
   ...actor,
   data: upsertAttendanceSchema,
 });
+
+// api-routes (TS-03): identity is sealed by the gateway; role gates read/write in the service.
+export const apiRoutesCatalogPayloadSchema = z
+  .object({ userId: uuid.optional(), role: z.string().nullish() })
+  .optional();
+export const apiRoutesGetResultsPayloadSchema = z.object({ ...actor });
+export const apiRoutesSaveResultPayloadSchema = z.object({
+  ...actor,
+  routeId: z.string().min(1).max(200),
+  data: z.object({
+    status: z.enum(['todo', 'pass', 'fail', 'blocked', 'skip']),
+    doc: z.record(z.string(), z.unknown()),
+  }),
+});

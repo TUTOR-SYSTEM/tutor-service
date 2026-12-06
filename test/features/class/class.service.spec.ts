@@ -45,6 +45,7 @@ describe('ClassService', () => {
       getClass: jest.fn(),
       getAllStudent: jest.fn(),
       delClass: jest.fn(),
+      hasStudents: jest.fn().mockResolvedValue(false),
       hasTuitionHistory: jest.fn().mockResolvedValue(false),
       isEnrolled: jest.fn().mockResolvedValue(false),
       isParentOfEnrolled: jest.fn().mockResolvedValue(false),
@@ -802,6 +803,16 @@ describe('ClassService', () => {
       expect(repo.delClass).not.toHaveBeenCalled();
     });
 
+    it('refuses to delete a class that still has enrolled students', async () => {
+      repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID });
+      repo.hasStudents.mockResolvedValue(true);
+
+      await expect(service.delClassService({ userId: TUTOR_ID, id: CLASS_ID })).rejects.toThrow(
+        new ConflictException(ERROR_MESSAGES.CLASS_HAS_STUDENTS),
+      );
+      expect(repo.delClass).not.toHaveBeenCalled();
+    });
+
     it('refuses to delete a class that still has tuition records', async () => {
       repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID });
       repo.hasTuitionHistory.mockResolvedValue(true);
@@ -969,7 +980,12 @@ describe('ClassService', () => {
       });
 
       expect(notifier.notifyUsers).toHaveBeenCalledWith(
-        expect.objectContaining({ role: 'SYSTEM', recipients: [PARENT_ID], type: 'STUDENT', studentId: null }),
+        expect.objectContaining({
+          role: 'SYSTEM',
+          recipients: [PARENT_ID],
+          type: 'STUDENT',
+          studentId: null,
+        }),
       );
       expect(notifier.notifyUsers).toHaveBeenCalledWith(
         expect.objectContaining({ role: 'SYSTEM', recipients: [TUTOR_ID], type: 'TUTOR' }),
@@ -1188,18 +1204,37 @@ describe('ClassService', () => {
     it('shows a student only the files attached to a session, or all files once that lesson session is completed', async () => {
       const LESSON_A = '5d1c2b9e-1a2b-4c3d-8e9f-0a1b2c3d4e51';
       const LESSON_B = '5d1c2b9e-1a2b-4c3d-8e9f-0a1b2c3d4e52';
-      repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID, name: 'Toán 9', curriculumId: 'cur-1' });
+      repo.getClassByField.mockResolvedValue({
+        id: CLASS_ID,
+        tutorId: TUTOR_ID,
+        name: 'Toán 9',
+        curriculumId: 'cur-1',
+      });
       repo.isEnrolled.mockResolvedValue(true);
       repo.getMaterials.mockResolvedValue([
-        { id: LESSON_A, title: 'A', theoryUrls: [{ url: 'a1' }, { url: 'a2' }], exerciseUrls: [{ url: 'a3' }] },
+        {
+          id: LESSON_A,
+          title: 'A',
+          theoryUrls: [{ url: 'a1' }, { url: 'a2' }],
+          exerciseUrls: [{ url: 'a3' }],
+        },
         { id: LESSON_B, title: 'B', theoryUrls: [{ url: 'b1' }], exerciseUrls: [] },
       ]);
       repo.getSessionFileGrants.mockResolvedValue([
-        { lessonId: LESSON_A, status: 'SCHEDULED', theoryUrls: [{ url: 'a1' }], exerciseUrls: [{ url: 'session-ex' }] },
+        {
+          lessonId: LESSON_A,
+          status: 'SCHEDULED',
+          theoryUrls: [{ url: 'a1' }],
+          exerciseUrls: [{ url: 'session-ex' }],
+        },
         { lessonId: LESSON_B, status: 'COMPLETED', theoryUrls: [], exerciseUrls: [] },
       ]);
 
-      const res = await service.getClassMaterialsService({ userId: STUDENT_A, role: 'STUDENT', id: CLASS_ID });
+      const res = await service.getClassMaterialsService({
+        userId: STUDENT_A,
+        role: 'STUDENT',
+        id: CLASS_ID,
+      });
 
       expect(res.lessons[0].theoryUrls).toEqual([{ url: 'a1' }]);
       // file bài tập gắn ở buổi học được hiện; file bài tập gắn ở bài học (chưa giao) thì ẩn
