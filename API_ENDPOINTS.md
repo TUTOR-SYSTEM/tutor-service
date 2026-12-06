@@ -1,6 +1,6 @@
 # API Endpoints
 
-- **Base URL**: `http://localhost:8888`
+- **Base URL**: `http://localhost:4001`
 - **Auth**: JWT Bearer token (except `@Public` routes)
 - **Global guard**: `JwtAuthGuard` — all routes require JWT unless marked Public
 - **Swagger**: `/api-docs`

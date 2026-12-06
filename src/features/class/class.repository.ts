@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isRecordNotFound } from '../../database/prisma.service';
 import { CreateClassDto, GetClassesQueryDto, UpdateClassDto } from '@packages/entities/class';
-import { buildListWhereClause, buildPagination } from '@packages/helpers';
+import { buildListWhereClause, buildPagination, findIdsByUnaccentSearch } from '@packages/helpers';
 import { toDate } from '@packages/helpers/date.helper';
 
 const ENROLLED_STUDENT_SELECT = {
@@ -174,9 +174,15 @@ export class ClassRepository {
   }) {
     const { page = 1, limit = 10, search, status, subject, studentsId, tutorId } = query;
 
+    // Tìm không dấu, không phân biệt hoa thường (xem findIdsByUnaccentSearch).
+    const matchIds = search?.trim()
+      ? await findIdsByUnaccentSearch(this.prisma, {
+          table: 'classes',
+          columns: ['name', 'code', 'subject'],
+          search,
+        })
+      : undefined;
     const searchWhere = buildListWhereClause({
-      search,
-      searchFields: ['name', 'code', 'subject'],
       filters: { status, subject },
     });
 
@@ -194,6 +200,7 @@ export class ClassRepository {
 
     const conditions: Prisma.ClassWhereInput[] = [scopeWhere];
     if (searchWhere) conditions.push(searchWhere);
+    if (matchIds) conditions.push({ id: { in: matchIds } });
     if (studentsId) conditions.push({ students: { some: { studentId: studentsId } } });
     const where: Prisma.ClassWhereInput = { AND: conditions };
 
@@ -284,6 +291,15 @@ export class ClassRepository {
     });
 
     return { ...classData, students: enrollments.map(flattenEnrollment) };
+  }
+
+  /** True when any student is still enrolled in the class. */
+  async hasStudents({ classId }: { classId: string }) {
+    const row = await this.prisma.classStudent.findFirst({
+      where: { classId },
+      select: { id: true },
+    });
+    return !!row;
   }
 
   /** True when any tuition record (any status) still references the class. */

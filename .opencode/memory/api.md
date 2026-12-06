@@ -4,7 +4,7 @@ description: API endpoints reference for the backends NestJS API.
 
 # API Reference
 
-Base: `http://localhost:8888`
+Base: `http://localhost:4001`
 
 ## Auth (`/auth`)
 

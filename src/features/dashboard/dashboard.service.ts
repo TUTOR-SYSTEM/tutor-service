@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ERROR_MESSAGES } from 'src/data/constants';
 import { checkUuidValid } from '@packages/helpers';
 import {
@@ -10,6 +11,13 @@ import { UserService } from '../user/user.service';
 import { RmqProducer } from '../rabbitmq/rmq.producer';
 
 export type RecentNotification = Record<string, unknown>;
+
+export interface DashboardUserStats {
+  total: number;
+  active: number;
+  newThisMonth: number;
+  byRole: Record<'ADMIN' | 'TUTOR' | 'STUDENT' | 'PARENT', number>;
+}
 
 export interface DashboardOverview {
   role: string;
@@ -23,7 +31,17 @@ export interface DashboardOverview {
     revenueThisMonth: number;
     overdueTuitionCount: number;
     unpaidTuitionAmount: number;
+    /** PARENT: number of linked children. */
+    childrenCount: number;
+    /** STUDENT/PARENT: assignments assigned or sent back for resubmit. */
+    assignmentsPending: number;
+    /** TUTOR: submitted assignments waiting for a grade. */
+    assignmentsToGrade: number;
+    /** STUDENT/PARENT: graded assignments. */
+    assignmentsGraded: number;
   };
+  /** ADMIN only: user counts across the system. */
+  users: DashboardUserStats | null;
   todaySchedule: TodayScheduleRow[];
   upcomingSchedule: TodayScheduleRow[];
   monthly: MonthlyRow[];
@@ -82,11 +100,33 @@ export class DashboardService {
     if (!actor) throw new NotFoundException(ERROR_MESSAGES.USER_NOT_FOUND);
     const actorRole = actor.role ?? 'STUDENT';
     const role = actorRole === 'ADMIN' && requestedRole ? requestedRole : actorRole;
+    const isAdmin = role === 'ADMIN';
+    const isTutor = role === 'TUTOR';
     const isStudent = role === 'STUDENT';
+    const isParent = role === 'PARENT';
+    // Số học sinh mới theo tháng là số liệu cấp lớp: chỉ ADMIN/TUTOR được xem.
+    const isStaff = isAdmin || isTutor;
 
-    const scope = isStudent
-      ? this.repo.studentClassScope(userId)
-      : this.repo.tutorClassScope(userId);
+    // Phạm vi dữ liệu theo role: ADMIN = toàn hệ thống; TUTOR = lớp mình dạy; STUDENT = lớp đã học;
+    // PARENT = lớp của các con.
+    const scope = isAdmin
+      ? this.repo.allClassScope()
+      : isStudent
+        ? this.repo.studentClassScope(userId)
+        : isParent
+          ? this.repo.childClassScope(userId)
+          : this.repo.tutorClassScope(userId);
+    const tuitionFilter = isStudent
+      ? this.repo.ownStudentFilter(userId)
+      : isParent
+        ? this.repo.childStudentFilter(userId)
+        : Prisma.empty;
+    const exerciseFilter = this.repo.exerciseFilter(
+      isAdmin ? 'ADMIN' : isStudent ? 'STUDENT' : isParent ? 'PARENT' : 'TUTOR',
+      userId,
+    );
+    // Doanh thu chỉ có nghĩa với ADMIN/TUTOR (người thu học phí).
+    const showRevenue = isAdmin || isTutor;
 
     const now = new Date();
     const weekStart = this.startOfWeek(now);
@@ -97,10 +137,8 @@ export class DashboardService {
     const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
     const year = now.getFullYear();
 
-    const tuitionStudent = isStudent ? userId : undefined;
     const [
       classesCount,
-      studentsCount,
       sessionStats,
       todaySchedule,
       upcomingSchedule,
@@ -110,10 +148,13 @@ export class DashboardService {
       monthlyStudents,
       monthlyClasses,
       tuition,
+      exercise,
+      users,
+      childrenCount,
+      managedStudents,
       recentNotifications,
     ] = await Promise.all([
       this.repo.countClasses(scope),
-      isStudent ? Promise.resolve(0) : this.repo.countStudents(scope),
       this.repo.getSessionStats(
         scope,
         { from: weekStart, to: weekEnd },
@@ -121,17 +162,26 @@ export class DashboardService {
       ),
       this.repo.getSchedule(scope, dayStart, dayEnd),
       this.repo.getUpcomingSchedule(scope, now, 5),
-      isStudent ? Promise.resolve(0) : this.repo.getRevenue(scope, monthStart, monthEnd),
-      this.repo.getMonthlyRevenue(scope, year),
+      showRevenue ? this.repo.getRevenue(scope, monthStart, monthEnd) : Promise.resolve(0),
+      showRevenue
+        ? this.repo.getMonthlyRevenue(scope, year)
+        : Promise.resolve(new Map<number, number>()),
       this.repo.getMonthlySessions(scope, year),
-      this.repo.getNewStudentsByMonth(scope, year),
+      isStaff
+        ? this.repo.getNewStudentsByMonth(scope, year)
+        : Promise.resolve(new Map<number, number>()),
       this.repo.getNewClassesByMonth(scope, year),
-      this.repo.getTuitionSums(scope, tuitionStudent),
+      this.repo.getTuitionSums(scope, tuitionFilter),
+      this.repo.getExerciseStats(exerciseFilter),
+      isAdmin ? this.repo.getUserStats(monthStart) : Promise.resolve(null),
+      isParent ? this.repo.countChildren(userId) : Promise.resolve(0),
+      isTutor ? this.repo.countManagedStudents(userId) : Promise.resolve(0),
       this.recentNotifications(userId),
     ]);
 
     const { OVERDUE: overdue, UNPAID: unpaid } = tuition;
-    const unpaidTuitionAmount = isStudent ? unpaid.total + overdue.total : unpaid.total;
+    // Học phí "chưa đóng" của học sinh/phụ huynh gồm cả quá hạn.
+    const unpaidTuitionAmount = isStudent || isParent ? unpaid.total + overdue.total : unpaid.total;
 
     let cumulativeRevenue = 0;
     const monthly: MonthlyRow[] = Array.from({ length: 12 }, (_, i) => {
@@ -148,6 +198,10 @@ export class DashboardService {
       };
     });
 
+    // studentsCount: ADMIN = học sinh toàn hệ thống; TUTOR = học sinh được gán cho gia sư;
+    // PARENT = số con (đã tính ở childrenCount).
+    const studentsCount = isAdmin ? (users?.byRole.STUDENT ?? 0) : isTutor ? managedStudents : 0;
+
     return {
       role,
       stats: {
@@ -160,7 +214,12 @@ export class DashboardService {
         revenueThisMonth,
         overdueTuitionCount: overdue.count,
         unpaidTuitionAmount,
+        childrenCount,
+        assignmentsPending: exercise.pending,
+        assignmentsToGrade: exercise.toGrade,
+        assignmentsGraded: exercise.graded,
       },
+      users,
       todaySchedule,
       upcomingSchedule,
       monthly,
