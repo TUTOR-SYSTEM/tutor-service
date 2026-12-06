@@ -142,6 +142,10 @@ export const ERROR_TRANSLATIONS = {
     en: 'Number of students exceeds the class capacity',
   },
   CLASS_NOT_FOUND: { vi: 'Không tìm thấy lớp học', en: 'Class not found' },
+  CLASS_HAS_STUDENTS: {
+    vi: 'Lớp còn học sinh đang tham gia, không thể xoá. Hãy xoá học sinh khỏi lớp trước.',
+    en: 'Class still has enrolled students and cannot be deleted. Remove them from the class first.',
+  },
   CLASS_HAS_TUITION_HISTORY: {
     vi: 'Lớp còn lịch sử học phí, không thể xoá',
     en: 'Class still has tuition records and cannot be deleted',
@@ -216,6 +220,10 @@ export const ERROR_TRANSLATIONS = {
   ATTENDANCE_MARK_NOT_ALLOWED: {
     vi: 'Chỉ gia sư phụ trách mới được điểm danh buổi học này',
     en: 'Only the assigned tutor can mark attendance for this session',
+  },
+  ATTENDANCE_SESSION_ENDED: {
+    vi: 'Buổi học đã kết thúc, không thể chỉnh sửa điểm danh',
+    en: 'The session has ended; attendance can no longer be changed',
   },
 
   // Schedule

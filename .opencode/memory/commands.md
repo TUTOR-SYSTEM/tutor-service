@@ -7,7 +7,7 @@ description: Quick reference for all developer commands.
 ## Dev Server
 | Command | What |
 |---------|------|
-| `bun run start:dev` | Dev server with --watch on :8888 |
+| `bun run start:dev` | Dev server with --watch on :4001 |
 | `bun run start:debug` | Dev + debug + watch |
 | `bun run build` | `nest build` → dist/ |
 | `bun run start:prod` | Run compiled JS via tsconfig-paths |

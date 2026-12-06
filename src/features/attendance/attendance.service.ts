@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -84,6 +85,9 @@ export class AttendanceService {
     if (!canActOnOwned({ userId, role }, session.class?.tutorId)) {
       throw new ForbiddenException(ERROR_MESSAGES.ATTENDANCE_MARK_NOT_ALLOWED);
     }
+    // Buổi đã kết thúc (COMPLETED) thì khoá điểm danh, khớp cảnh báo ở hộp thoại kết thúc buổi.
+    if (session.status === 'COMPLETED')
+      throw new ConflictException(ERROR_MESSAGES.ATTENDANCE_SESSION_ENDED);
 
     const roster = await this.classService.getAllStudentsService({
       userId,

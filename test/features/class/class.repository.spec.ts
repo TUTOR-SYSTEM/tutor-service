@@ -357,29 +357,20 @@ describe('ClassRepository', () => {
       });
     });
 
-    it('applies search and exact filters next to the scope', async () => {
+    it('applies accent-insensitive search (ids) and exact filters next to the scope', async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: 'class-1' }]);
       await repo.getClasses({
         userId: USER_ID,
         query: { page: 1, limit: 10, search: 'alg', status: 'OPEN', subject: 'MATH' } as never,
       });
 
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(prisma.class.count).toHaveBeenCalledWith({
         where: {
           AND: [
             { tutorId: USER_ID },
-            {
-              AND: [
-                {
-                  OR: [
-                    { name: { contains: 'alg', mode: 'insensitive' } },
-                    { code: { contains: 'alg', mode: 'insensitive' } },
-                    { subject: { contains: 'alg', mode: 'insensitive' } },
-                  ],
-                },
-                { status: 'OPEN' },
-                { subject: 'MATH' },
-              ],
-            },
+            { AND: [{ status: 'OPEN' }, { subject: 'MATH' }] },
+            { id: { in: ['class-1'] } },
           ],
         },
       });
@@ -474,6 +465,20 @@ describe('ClassRepository', () => {
 
       await expect(repo.getClass({ id: CLASS_ID })).resolves.toBeNull();
       expect(prisma.classStudent.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hasStudents', () => {
+    it('is true when any student is enrolled', async () => {
+      prisma.classStudent.findFirst.mockResolvedValue({ id: 'cs1' });
+
+      await expect(repo.hasStudents({ classId: CLASS_ID })).resolves.toBe(true);
+    });
+
+    it('is false when the class is empty', async () => {
+      prisma.classStudent.findFirst.mockResolvedValue(null);
+
+      await expect(repo.hasStudents({ classId: CLASS_ID })).resolves.toBe(false);
     });
   });
 

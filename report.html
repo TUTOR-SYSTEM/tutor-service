@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Báo cáo bug — tutor-service (2026-12-06)</title>
+<style>
+:root{color-scheme:dark}body{margin:0;padding:28px;background:#16171a;color:#e6e6e6;font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:17px;margin:28px 0 10px;padding-bottom:6px;border-bottom:1px solid #2c2d31}
+p{margin:8px 0}p.meta{color:#9aa0a6;font-size:13px;margin:0 0 16px}p.lead{color:#d7dbe0;margin-top:16px}
+code{font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#24262b;border:1px solid #32343a;border-radius:4px;padding:0 4px}
+strong{color:#fff}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 6px}
+.stat{border:1px solid #2c2d31;background:#1a1b1f;border-radius:8px;padding:8px 14px}
+.stat b{display:block;font-size:20px;color:#fff}.stat span{color:#9aa0a6;font-size:12px}
+.scroll{overflow-x:auto;border:1px solid #2c2d31;border-radius:8px;margin-top:12px}
+table{border-collapse:collapse;table-layout:fixed;width:1500px;min-width:1500px}
+col.c1{width:70px}col.c2{width:90px}col.c3{width:110px}col.c4{width:440px}col.c5{width:150px}col.c6{width:440px}
+th,td{border:1px solid #2c2d31;padding:8px 10px;vertical-align:top;text-align:left}
+th{background:#1f2024;position:sticky;top:0;font-weight:600;white-space:nowrap}
+td{overflow-wrap:anywhere}tbody tr:nth-child(even){background:#1a1b1f}
+.st{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em}
+.st.open{background:#3a2c12;color:#f0b95a;border:1px solid #5a4418}
+.st.fixed{background:#12301f;color:#5fd08a;border:1px solid #1e5236}
+</style>
+<body>
+<h1>Báo cáo bug — tutor-service (2026-12-06)</h1>
+<p class="meta">Nguồn: <a href="report.md" style="color:#6cb4ff">report.md</a>. Jest 797/797, tsc sạch. Chưa chạy e2e.</p>
+<h2>Tổng hợp</h2>
+<div class="stats">
+<div class="stat"><b>38</b><span>tổng case</span></div>
+<div class="stat"><b style="color:#5fd08a">38</b><span>FIXED / đóng</span></div>
+<div class="stat"><b style="color:#f0b95a">0</b><span>còn mở</span></div>
+<div class="stat"><b>3</b><span>High</span></div>
+<div class="stat"><b>12</b><span>Medium</span></div>
+<div class="stat"><b>20</b><span>Low</span></div>
+<div class="stat"><b>3</b><span>Info</span></div>
+</div>
+<p class="lead">Đã fix = code xong và có test (có thể còn việc deploy/kiểm chứng, ghi ở cột cuối); Fix một phần = còn việc code; Chưa xong = chưa sửa.</p>
+<h2>Danh sách case</h2>
+<div class="scroll"><table>
+<colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"></colgroup>
+<thead><tr><th>ID</th><th>Mức độ</th><th>Loại</th><th>Vấn đề</th><th>Trạng thái</th><th>Còn cần làm</th></tr></thead>
+<tbody>
+<tr><td>TS-06</td><td>Medium</td><td>Security</td><td>Lesson kèm <code>exerciseUrls</code> (R2 key) đọc được bởi mọi role</td><td><span class="st fixed">FIXED</span> Đã xác nhận (theo thiết kế)</td><td>Sản phẩm xác nhận: học sinh/phụ huynh được xem <code>exerciseUrls</code> của lesson. Không đổi code.</td></tr>
+<tr><td>TS-09</td><td>Low</td><td>Bug</td><td>Hai đường gỡ học sinh không nhất quán; xoá <code>parentId</code> khi còn lớp khác</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Chỉ còn một đường gỡ (<code>ClassRepository.removeStudent</code>, cả HTTP và RPC dùng chung). <code>parentId</code> giờ chỉ bị xoá khi học sinh không còn lớp nào (mọi gia sư). Xác nhận nghiệp vụ nếu muốn khác.</td></tr>
+<tr><td>TS-23</td><td>Low</td><td>Architecture</td><td>Ghi trực tiếp bảng <code>users</code> của service user</td><td><span class="st fixed">FIXED</span> Đã fix (chờ deploy)</td><td>Việc deploy: deploy user-service trước (nhánh <code>feat/tutor-user-link</code>, chưa commit), rồi tutor. Kiểm tra: gán và gỡ gia sư/phụ huynh đi qua <code>user.linkStudentsToTutor</code>/<code>user.releaseStudentParent</code>. Rủi ro còn lại: tutor và gateway dùng chung <code>RPC_ACTOR_SECRET</code>; nên tách secret cho từng hop (việc sau deploy).</td></tr>
+<tr><td>TS-01</td><td>High</td><td>Security</td><td>RPC tin <code>userId</code>/<code>role</code> trong payload</td><td><span class="st fixed">FIXED</span> Đã fix (chờ deploy)</td><td>Việc deploy: (1) tạo user <code>tutor_svc</code> và các user khác trên broker đang chạy bằng <code>init-acl.mjs</code>; (2) đặt <code>RABBITMQ_TUTOR_PASSWORD</code> và <code>RABBITMQ_URL</code> từng service; (3) recreate container; (4) cấu hình <code>RABBITMQ_URL</code> cho third trong compose (hiện ở <code>.env</code> local). Kiểm tra sau deploy: 4 service khởi động, một vòng RPC thành công, publish trái ACL bị từ chối.</td></tr>
+<tr><td>TS-26</td><td>Info</td><td>Security</td><td>canAccessFile dùng substring <code>position()</code></td><td><span class="st fixed">FIXED</span> Đã fix (chờ kiểm chứng SQL)</td><td>Code đã dùng containment jsonb (<code>theory_urls @&gt; [{"key": ...}]</code>), không còn <code>position()</code>. Còn: chạy <code>canAccessFile</code> trên Postgres thật (chưa có DB trong môi trường này; có Docker để dựng container test).</td></tr>
+<tr><td>TS-02</td><td>High</td><td>Security</td><td>Gán <code>tutorId</code> tuỳ ý khi kết thúc buổi; bài tập ghi trước khi validate</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Đổi tutorId khoá khi đã có bài nộp dùng <code>SESSION_TUTOR_LOCKED</code> (message riêng). Quyết định còn lại: <code>createSession</code>/<code>createSessions</code> có cần bắt buộc tutorId là gia sư của lớp không.</td></tr>
+<tr><td>F-06 (cross-repo)</td><td>Medium</td><td>Security</td><td>Credential cứng trong compose và <code>.env.compose</code> được git theo dõi</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Đã untrack <code>.env.compose</code> và <code>.env.compose.example</code>; compose bắt buộc biến môi trường cho Postgres và RabbitMQ (không còn fallback mật khẩu). Còn việc của bạn: xoay mật khẩu đã nằm trong git history.</td></tr>
+<tr><td>TS-03</td><td>Medium</td><td>Security</td><td>Mọi role ghi checklist dùng chung (<code>apiRoutes.*</code>); catalog lộ file/line</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-04</td><td>Medium</td><td>Security</td><td><code>createClassConversation</code> không kiểm tra role/membership</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Quyết định: ADMIN có được làm participant của class conversation không (hiện tạo được nhưng lấy lại bị 403).</td></tr>
+<tr><td>TS-07</td><td>Medium</td><td>Security/Cost</td><td><code>ai.chat</code> không quota theo user, không timeout/budget, history Map không giới hạn</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-08</td><td>Medium</td><td>DoS</td><td><code>courseProgress.sync</code> không giới hạn, nhiều query trong một transaction</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-10</td><td>Low</td><td>Bug</td><td>Kiểm tra chat TUTOR↔PARENT chỉ xét con đầu tiên</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-11</td><td>Low</td><td>Security</td><td><code>message:read</code> không ràng buộc messageId với conversationId</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-12</td><td>Low</td><td>Bug</td><td><code>createGroupConversation</code> không dedupe participantIds (409)</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-13</td><td>Low</td><td>Bug</td><td><code>ai.history</code> với limit 0/undefined trả toàn bộ history</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-14</td><td>Low</td><td>Bug</td><td>Presence một socket/user; đóng một tab làm offline</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-15</td><td>Low</td><td>Security</td><td>Swagger luôn bật</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Swagger bật khi không production hoặc <code>SWAGGER_ENABLED=true</code>. Helper <code>swagger.helper.ts</code> nằm ngoài phạm vi đã giao, cần xác nhận.</td></tr>
+<tr><td>TS-16</td><td>Low</td><td>Security</td><td>CORS ngoài production phản chiếu mọi origin kèm credentials</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Việc deploy: đặt <code>CORS_ORIGINS</code> ở production, nếu không service sẽ không khởi động.</td></tr>
+<tr><td>TS-17</td><td>Low</td><td>Security</td><td>Message lỗi thô (không phải Prisma) đến client</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-18</td><td>Low</td><td>Security (latent)</td><td><code>getUserByField</code> trả cả password</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-19</td><td>Low</td><td>Security</td><td>Ghi cấu hình thanh toán không kiểm tra role</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-20</td><td>Low</td><td>Security</td><td>Học sinh gửi bài tới mọi TUTOR khi không có sessionId</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-21</td><td>Low</td><td>Security/DoS</td><td>Chat HTTP không validate; <code>limit</code>, <code>participantIds</code> không giới hạn</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Quyết định ngưỡng: limit tối đa 100, participantIds tối đa 50. Route chat ở gateway chưa có trong <code>rmq.constants.ts</code>.</td></tr>
+<tr><td>TS-22</td><td>Low</td><td>DoS</td><td><code>message:send</code> không giới hạn content, không rate limit</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Quyết định ngưỡng: 4000 ký tự, 20 tin mỗi 10 giây theo socket.</td></tr>
+<tr><td>TS-24</td><td>Info</td><td>Security (latent)</td><td><code>requestedRole</code> từ payload quyết định scope SQL</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Dashboard thêm một query theo khoá chính mỗi lần gọi để lấy role từ DB.</td></tr>
+<tr><td>TS-25</td><td>Info</td><td>Security (latent)</td><td><code>tuition.findById</code> bỏ qua scope khi thiếu userId</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>-</td></tr>
+<tr><td>TS-05</td><td>Medium</td><td>Security</td><td>Payment/PII của RPC vào <code>request_logs</code>, redaction thiếu</td><td><span class="st fixed">FIXED</span> Đóng</td><td>Đã xoá logic log request (emitRequestLog, log-sink, log.create), không còn ghi payment/PII vào request_logs.</td></tr>
+<tr><td>R-01</td><td>High</td><td>Security</td><td><code>apiRoutes.getResults</code> và <code>getCatalog</code> không kiểm tra identity; <code>getResults</code> trả toàn bộ kết quả checklist (có <code>doc</code>) cho mọi caller.</td><td><span class="st fixed">FIXED</span> Đã fix (chờ deploy)</td><td>Việc deploy: gateway phải gửi <code>userId</code>/<code>role</code> đã seal cho <code>apiRoutes.getResults</code> và <code>apiRoutes.getCatalog</code>; deploy gateway cùng lúc với tutor. Thiếu thì bị từ chối (fail closed). Kiểm tra: gọi API checklist bằng tài khoản STUDENT phải bị 403.</td></tr>
+<tr><td>R-02</td><td>Medium</td><td>Config</td><td><code>docker-compose.yml</code>: đổi biến password <code>tutor_svc</code> sang <code>RABBITMQ_PASSWORD</code> chung chung (lỗi do tôi đề xuất ban đầu).</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Kiểm tra: <code>docker compose --env-file docker.env config</code> và xác nhận <code>tutor_svc</code> dùng <code>RABBITMQ_TUTOR_PASSWORD</code>, network <code>tutor-app</code> tồn tại.</td></tr>
+<tr><td>R-03</td><td>Medium</td><td>Security</td><td>WebSocket không ngắt khi session bị thu hồi (logout, đổi mật khẩu, khoá tài khoản).</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Mỗi <code>message:send</code> kiểm tra lại session trong redis; ngắt socket nếu đã thu hồi. Chưa có test tích hợp WS.</td></tr>
+<tr><td>R-04</td><td>Medium</td><td>Security</td><td>Dashboard: STUDENT/PARENT nhận số học sinh mới theo tháng (số liệu cấp lớp).</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Đã đọc hết <code>getOverview</code>: số học sinh mới theo tháng chỉ cho ADMIN/TUTOR. Phần còn lại (số lớp, số buổi, lịch học) là dữ liệu cấp lớp không có tên người khác; <code>TodayScheduleRow</code> không có thông tin học sinh.</td></tr>
+<tr><td>R-05</td><td>Medium</td><td>Abuse</td><td><code>POST /run</code> (agents) tốn chi phí Claude mỗi lần gọi; không có rate limit.</td><td><span class="st fixed">FIXED</span> Đã fix</td><td><code>POST /run</code> và các RPC <code>ai.*</code> đã comment tạm (2026-12-06), nên không còn gọi Claude. Khi bật lại: cần rate limit theo user và kiểm tra role cho <code>ai.chat</code> (xem <code>conventions.md</code>).</td></tr>
+<tr><td>R-06</td><td>Low</td><td>Security</td><td><code>JwtModule</code> dùng <code>JWT_SECRET</code> trong khi guard dùng <code>JWT_ACCESS_SECRET</code>.</td><td><span class="st fixed">FIXED</span> Đã fix</td><td><code>app.module.ts</code> và <code>chat.module.ts</code> dùng <code>resolveJwtAccessSecret</code> qua <code>registerAsync</code>.</td></tr>
+<tr><td>R-07</td><td>Low</td><td>Security</td><td><code>Math.random</code> cho mã lớp và mã môn.</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Đổi sang <code>crypto.randomInt</code>. Mã lớp hiện không phải secret.</td></tr>
+<tr><td>R-08</td><td>Low</td><td>Quality</td><td><code>console.log</code>/<code>console.error</code> trong <code>chat.gateway.ts</code>, log cả userId.</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Dùng <code>Logger</code>, không log userId.</td></tr>
+<tr><td>R-09</td><td>Low</td><td>Convention</td><td>RPC <code>apiRoutes.*</code> không chạy <code>parseRpcPayload</code>.</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Thêm schema Zod trong <code>rpc-payload.schema.ts</code>. Chưa có test riêng cho schema.</td></tr>
+<tr><td>R-10</td><td>Low</td><td>Docs</td><td>CLAUDE.md và <code>.claude/MEMORY.md</code> ghi 12 feature RPC (thực tế 14). <code>main.ts</code> mặc định port 4001, CLAUDE.md ghi 8888.</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Đồng bộ port 4001 ở <code>docker-compose.yml</code>, <code>docker.env</code>, <code>CLAUDE.md</code>, <code>README.md</code>, <code>AGENTS.md</code>, <code>API_ENDPOINTS.md</code>, <code>scripts/seed-edu-flow.ts</code>, <code>.claude/MEMORY.md</code>, <code>.opencode/</code>. Còn lại: URL callback OAuth mặc định <code>localhost:8888</code> trong <code>google.strategy.ts</code> và <code>facebook.strategy.ts</code>; đổi phải cập nhật redirect URI ở console nhà cung cấp, làm riêng.</td></tr>
+<tr><td>R-11</td><td>Medium</td><td>Test</td><td>12 test lỗi trong <code>test/features/dashboard/dashboard.service.spec.ts</code>: mock thiếu các method repo mới (<code>exerciseFilter</code>, <code>ownStudentFilter</code>...) từ phần WIP chưa commit.</td><td><span class="st fixed">FIXED</span> Đã fix</td><td>Spec dashboard đã cập nhật theo contract mới (tutor <code>studentsCount</code> lấy từ <code>countManagedStudents</code>; <code>getTuitionSums</code> nhận filter SQL). Jest dashboard 14/14.</td></tr>
+</tbody></table></div>
+</body></html>

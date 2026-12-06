@@ -6,7 +6,7 @@
 bun run compose:up      # Start Postgres (5433) + Redis (6380)
 cp .env.example .env    # Edit secrets before running
 bun run db:migrate      # Apply pending migrations
-bun run start:dev       # Dev server on :8888 with --watch
+bun run start:dev       # Dev server on :4001 with --watch
 ```
 
 **First-time setup** (or after dropping DB):
@@ -59,7 +59,7 @@ Only `@packages/*` is aliased. Do not create new aliases.
 |---|---|
 | PostgreSQL | `5433` (default `5432`) |
 | Redis | `6380` (default `6379`) |
-| API server | `8888` |
+| API server | `4001` |
 
 ## Testing quirks
 
