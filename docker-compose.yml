@@ -29,7 +29,10 @@ services:
     env_file: ./docker.env
     environment:
       <<: [*infra-env, *db-env]
-      RABBITMQ_URL: amqp://tutor_svc:${RABBITMQ_TUTOR_PASSWORD:?set RABBITMQ_TUTOR_PASSWORD}@rabbitmq:5672
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: '5672'
+      RABBITMQ_USER: ${RABBITMQ_USER:?set RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
       PORT: '4001'
       NODE_ENV: development
     networks: [app-network]
