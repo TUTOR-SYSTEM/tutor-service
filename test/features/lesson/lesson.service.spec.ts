@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { FileAccessService } from 'src/database/file-access.service';
 import { ERROR_MESSAGES } from 'src/data/constants';
 import { LessonService } from 'src/features/lesson/lesson.service';
 import { LessonRepository } from 'src/features/lesson/lesson.repository';
@@ -25,7 +26,10 @@ describe('LessonService', () => {
   let repo: Record<string, jest.Mock>;
   let curriculumRepo: Record<string, jest.Mock>;
 
+  let fileAccess: { assertKeysUsable: jest.Mock };
+
   beforeEach(async () => {
+    fileAccess = { assertKeysUsable: jest.fn().mockResolvedValue(undefined) };
     repo = {
       create: jest.fn(),
       findAll: jest.fn(),
@@ -43,6 +47,7 @@ describe('LessonService', () => {
       providers: [
         LessonService,
         { provide: LessonRepository, useValue: repo },
+        { provide: FileAccessService, useValue: fileAccess },
         { provide: CurriculumRepository, useValue: curriculumRepo },
       ],
     }).compile();

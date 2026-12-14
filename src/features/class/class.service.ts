@@ -241,6 +241,12 @@ export class ClassService {
       }
     }
     if (uniqueIds) {
+      // same clean-up as removeStudent: user-service clears the parent/tutor link of a student
+      // who no longer has any enrollment
+      const kept = new Set(uniqueIds);
+      for (const studentId of [...currentIds].filter((sid) => !kept.has(sid))) {
+        await this.userLink.releaseStudentParent({ id: userId, role }, { classId: id, studentId });
+      }
       const newcomers = uniqueIds.filter((sid) => !currentIds.has(sid));
       await this.notifyEnrolled({ actorId: userId, classData: updated, studentIds: newcomers });
     }
@@ -513,7 +519,8 @@ export class ClassService {
       throw new BadRequestException(ERROR_MESSAGES.CLASS_TUTOR_CONFLICT);
     }
 
-    const inserted = await this.repo.addStudents({ classId, studentIds });
+    const inserted = await this.repo.addStudents({ classId, studentIds, maxStudents });
+    if (!inserted) throw new BadRequestException(ERROR_MESSAGES.CLASS_CAPACITY_EXCEEDED);
     // Gia sư học sinh theo gia sư lớp: user-service ghi. Gọi với mọi id yêu cầu (idempotent) để retry có tác dụng.
     await this.userLink.linkStudentsToTutor({ id: userId, role }, { classId, studentIds });
     const addedIds = inserted.map((row) => row.studentId);

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { FileAccessService } from 'src/database/file-access.service';
 import { ERROR_MESSAGES } from 'src/data/constants';
 import { ExerciseService } from 'src/features/exercise/exercise.service';
 import { ExerciseRepository } from 'src/features/exercise/exercise.repository';
@@ -46,7 +47,10 @@ describe('ExerciseService', () => {
     lessonId: LESSON_ID,
   };
 
+  let fileAccess: { assertKeysUsable: jest.Mock };
+
   beforeEach(async () => {
+    fileAccess = { assertKeysUsable: jest.fn().mockResolvedValue(undefined) };
     repo = {
       create: jest.fn(),
       findAll: jest.fn(),
@@ -77,6 +81,7 @@ describe('ExerciseService', () => {
       providers: [
         ExerciseService,
         { provide: ExerciseRepository, useValue: repo },
+        { provide: FileAccessService, useValue: fileAccess },
         { provide: UserService, useValue: userService },
         { provide: SessionService, useValue: sessionService },
         { provide: LessonService, useValue: lessonService },
@@ -241,7 +246,7 @@ describe('ExerciseService', () => {
       expect(repo.create).toHaveBeenCalledTimes(1);
     });
 
-    it('does not run the class-link lookup for a tutor recording work for a student', async () => {
+    it('requires a shared class when a tutor records work for a student', async () => {
       repo.create.mockResolvedValue({ id: EXERCISE_ID });
 
       await service.createExerciseService({
@@ -250,7 +255,38 @@ describe('ExerciseService', () => {
         data: { ...baseCreate, sessionId: null },
       });
 
-      expect(repo.isTutorOfStudentClass).not.toHaveBeenCalled();
+      expect(repo.isTutorOfStudentClass).toHaveBeenCalledWith({
+        tutorId: TUTOR_ID,
+        studentId: baseCreate.studentId,
+      });
+    });
+
+    it('forbids a tutor from creating work for a student they do not teach', async () => {
+      repo.isTutorOfStudentClass.mockResolvedValue(false);
+
+      await expect(
+        service.createExerciseService({
+          userId: TUTOR_ID,
+          role: 'TUTOR',
+          data: { ...baseCreate, sessionId: null },
+        }),
+      ).rejects.toThrow(new ForbiddenException(ERROR_MESSAGES.EXERCISE_SUBMIT_NOT_ALLOWED));
+      expect(repo.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a file key the caller cannot already read', async () => {
+      fileAccess.assertKeysUsable.mockRejectedValue(
+        new ForbiddenException(ERROR_MESSAGES.FILE_KEY_NOT_ALLOWED),
+      );
+
+      await expect(
+        service.createExerciseService({
+          userId: STUDENT_ID,
+          role: 'STUDENT',
+          data: { ...baseCreate, sessionId: null },
+        }),
+      ).rejects.toThrow(new ForbiddenException(ERROR_MESSAGES.FILE_KEY_NOT_ALLOWED));
+      expect(repo.create).not.toHaveBeenCalled();
     });
 
     it('drops issueUrls sent by a student but keeps them when staff sets them', async () => {
@@ -739,6 +775,20 @@ describe('ExerciseService', () => {
         }),
       ).rejects.toThrow(NotFoundException);
       expect(notifier.notifyUsers).not.toHaveBeenCalled();
+    });
+
+    it('refuses to reopen a graded exercise once the answer key was released', async () => {
+      repo.findById.mockResolvedValue({ ...found, answerKeyUrls: [{ key: 'ak' }] });
+
+      await expect(
+        service.requestResubmitService({
+          userId: TUTOR_ID,
+          role: 'TUTOR',
+          id: EXERCISE_ID,
+          data: {},
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(repo.update).not.toHaveBeenCalled();
     });
   });
 });
