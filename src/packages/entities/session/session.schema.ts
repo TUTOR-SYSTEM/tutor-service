@@ -9,10 +9,12 @@ export const classSessionStatusEnum = z.enum([
 ]);
 
 const sessionResourceSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  url: z.string().url('Invalid URL'),
-  key: z.string().min(1, 'Key is required'),
+  name: z.string().min(1, 'Name is required').max(255),
+  url: z.string().url('Invalid URL').max(2048),
+  key: z.string().min(1, 'Key is required').max(512),
 });
+
+const MAX_FILES = 50;
 
 const sessionAgendaItemSchema = z.object({
   time: z.string().min(1, 'Time is required'),
@@ -27,8 +29,8 @@ export const createSessionSchema = z.object({
   title: z.string().max(255, 'Title too long').optional(),
   description: z.string().optional(),
   sessionNumber: z.coerce.number().int().min(1, 'Session number must be >= 1'),
-  theoryUrls: z.array(sessionResourceSchema).default([]),
-  exerciseUrls: z.array(sessionResourceSchema).default([]),
+  theoryUrls: z.array(sessionResourceSchema).max(MAX_FILES).default([]),
+  exerciseUrls: z.array(sessionResourceSchema).max(MAX_FILES).default([]),
   startAt: z.coerce.date({ message: 'Start time must be a valid date' }),
   endAt: z.coerce.date({ message: 'End time must be a valid date' }),
   location: z.string().optional(),
@@ -71,8 +73,8 @@ export const updateSessionSchema = z.object({
   title: z.string().max(255, 'Title too long').optional(),
   description: z.string().optional(),
   sessionNumber: z.coerce.number().int().min(1, 'Session number must be >= 1').optional(),
-  theoryUrls: z.array(sessionResourceSchema).optional(),
-  exerciseUrls: z.array(sessionResourceSchema).optional(),
+  theoryUrls: z.array(sessionResourceSchema).max(MAX_FILES).optional(),
+  exerciseUrls: z.array(sessionResourceSchema).max(MAX_FILES).optional(),
   startAt: z.coerce.date().optional(),
   endAt: z.coerce.date().optional(),
   location: z.string().optional(),

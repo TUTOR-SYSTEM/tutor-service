@@ -19,6 +19,7 @@ import {
   checkUuidValid,
   generateCode,
   generateSubjectCode,
+  hideLessonExercisesFor,
 } from '@packages/helpers';
 
 @Injectable()
@@ -94,6 +95,7 @@ export class CurriculumService {
 
   async getCurriculumByIdService({
     userId,
+    role,
     id,
   }: {
     userId: string;
@@ -112,7 +114,14 @@ export class CurriculumService {
     // catalog read (no owner check); a missing curriculum is a 404, never null + 200
     const curriculum = await this.curriculumRepository.findByIdWithDetails(id);
     if (!curriculum) throw new NotFoundException(ERROR_MESSAGES.CURRICULUM_NOT_FOUND);
-    return curriculum;
+    return {
+      ...curriculum,
+      chapters: curriculum.chapters.map((chapter) => ({
+        ...chapter,
+        lessons: chapter.lessons.map((lesson) => hideLessonExercisesFor(lesson, role)),
+      })),
+      lessons: curriculum.lessons.map((lesson) => hideLessonExercisesFor(lesson, role)),
+    };
   }
 
   async updateCurriculumService({

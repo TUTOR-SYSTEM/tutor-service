@@ -24,6 +24,7 @@ describe('ClassRepository', () => {
   beforeEach(() => {
     prisma = createPrismaMock();
     repo = new ClassRepository(prisma as never);
+    prisma.classStudent.findMany.mockResolvedValue([]);
   });
 
   describe('getClassByField', () => {
@@ -225,6 +226,22 @@ describe('ClassRepository', () => {
   });
 
   describe('tutor rule (students follow their class tutor)', () => {
+    it('removes dropped students from the class chat and adds the new ones', async () => {
+      prisma.class.update.mockResolvedValue({ id: CLASS_ID });
+      prisma.classStudent.findMany.mockResolvedValue([{ studentId: STUDENT_ID }]);
+      prisma.conversation.findFirst.mockResolvedValue({ id: 'conv-1' });
+
+      await repo.updateWithRoster({ id: CLASS_ID, data: {}, studentIds: [STUDENT_ID_2] });
+
+      expect(prisma.conversationParticipant.deleteMany).toHaveBeenCalledWith({
+        where: { conversationId: 'conv-1', userId: { in: [STUDENT_ID] } },
+      });
+      expect(prisma.conversationParticipant.createMany).toHaveBeenCalledWith({
+        data: [{ conversationId: 'conv-1', userId: STUDENT_ID_2 }],
+        skipDuplicates: true,
+      });
+    });
+
     it('updateWithRoster does not write users: the tutor link is set by user-service (TS-23)', async () => {
       prisma.class.update.mockResolvedValue({ id: CLASS_ID, tutorId: USER_ID });
 
@@ -240,7 +257,7 @@ describe('ClassRepository', () => {
     it('addStudents only inserts enrollments and does not write users (TS-23)', async () => {
       prisma.classStudent.createManyAndReturn.mockResolvedValue([{ studentId: STUDENT_ID }]);
 
-      await repo.addStudents({ classId: CLASS_ID, studentIds: [STUDENT_ID] });
+      await repo.addStudents({ classId: CLASS_ID, studentIds: [STUDENT_ID], maxStudents: 30 });
 
       expect(prisma.user.updateMany).not.toHaveBeenCalled();
       expect(prisma.classStudent.createManyAndReturn).toHaveBeenCalledWith({
@@ -305,22 +322,58 @@ describe('ClassRepository', () => {
   });
 
   describe('addStudents', () => {
-    it('returns the newly inserted rows', async () => {
+    it('locks the class row, then returns the newly inserted rows', async () => {
       prisma.classStudent.createManyAndReturn.mockResolvedValue([
         { classId: CLASS_ID, studentId: STUDENT_ID },
       ]);
 
       await expect(
-        repo.addStudents({ classId: CLASS_ID, studentIds: [STUDENT_ID] }),
+        repo.addStudents({ classId: CLASS_ID, studentIds: [STUDENT_ID], maxStudents: 30 }),
       ).resolves.toEqual([{ classId: CLASS_ID, studentId: STUDENT_ID }]);
+      expect(prisma.$transaction).toHaveBeenCalled();
+      expect(prisma.$queryRaw).toHaveBeenCalled();
       expect(prisma.classStudent.createManyAndReturn).toHaveBeenCalledWith({
         data: [{ classId: CLASS_ID, studentId: STUDENT_ID }],
         skipDuplicates: true,
       });
     });
 
+    it('returns null without inserting when the class would go over capacity', async () => {
+      prisma.classStudent.findMany.mockResolvedValue([{ studentId: STUDENT_ID }]);
+
+      await expect(
+        repo.addStudents({ classId: CLASS_ID, studentIds: [STUDENT_ID_2], maxStudents: 1 }),
+      ).resolves.toBeNull();
+      expect(prisma.classStudent.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('does not count students who are already enrolled against capacity', async () => {
+      prisma.classStudent.findMany.mockResolvedValue([{ studentId: STUDENT_ID }]);
+      prisma.classStudent.createManyAndReturn.mockResolvedValue([]);
+
+      await expect(
+        repo.addStudents({ classId: CLASS_ID, studentIds: [STUDENT_ID], maxStudents: 1 }),
+      ).resolves.toEqual([]);
+    });
+
+    it('adds the new students to the class chat', async () => {
+      prisma.conversation.findFirst.mockResolvedValue({ id: 'conv-1' });
+      prisma.classStudent.createManyAndReturn.mockResolvedValue([
+        { classId: CLASS_ID, studentId: STUDENT_ID },
+      ]);
+
+      await repo.addStudents({ classId: CLASS_ID, studentIds: [STUDENT_ID], maxStudents: 30 });
+
+      expect(prisma.conversationParticipant.createMany).toHaveBeenCalledWith({
+        data: [{ conversationId: 'conv-1', userId: STUDENT_ID }],
+        skipDuplicates: true,
+      });
+    });
+
     it('skips the database entirely for an empty list', async () => {
-      await expect(repo.addStudents({ classId: CLASS_ID, studentIds: [] })).resolves.toEqual([]);
+      await expect(
+        repo.addStudents({ classId: CLASS_ID, studentIds: [], maxStudents: 30 }),
+      ).resolves.toEqual([]);
       expect(prisma.classStudent.createManyAndReturn).not.toHaveBeenCalled();
     });
   });

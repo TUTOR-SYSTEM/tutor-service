@@ -100,10 +100,15 @@ export class LessonController {
   @SwaggerResponse({ status: StatusCodes.OK, description: 'Get all lessons' })
   @ApiResponse({ statusCode: StatusCodes.OK, message: 'Get all lessons successfully' })
   async getAllLessonsController(
+    @CurrentUser() user: Record<string, string>,
     @Query(new ZodValidationPipe<GetLessonsQueryDto>(getLessonsQuerySchema))
     query: GetLessonsQueryDto,
   ) {
-    return await this.lessonService.getAllLessonsService({ query });
+    return await this.lessonService.getAllLessonsService({
+      query,
+      userId: user.id,
+      role: user.role,
+    });
   }
 
   @Get('getById/:id')
@@ -112,8 +117,11 @@ export class LessonController {
   @ApiParam({ name: 'id', description: 'Lesson ID', type: 'string' })
   @SwaggerResponse({ status: StatusCodes.OK, description: 'Get lesson by id' })
   @ApiResponse({ statusCode: StatusCodes.OK, message: 'Get lesson successfully' })
-  async getLessonByIdController(@Param('id', ParseUUIDPipe) id: string) {
-    return await this.lessonService.getLessonByIdService({ id });
+  async getLessonByIdController(
+    @CurrentUser() user: Record<string, string>,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return await this.lessonService.getLessonByIdService({ id, userId: user.id, role: user.role });
   }
 
   @Put('update/:id')
