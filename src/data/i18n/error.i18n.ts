@@ -184,6 +184,10 @@ export const ERROR_TRANSLATIONS = {
     vi: 'Không thể đổi gia sư của buổi học đã có bài nộp',
     en: 'Cannot change the tutor of a session that already has submitted exercises',
   },
+  SESSION_COMPLETED_DELETE_NOT_ALLOWED: {
+    vi: 'Không thể xoá buổi học đã kết thúc',
+    en: 'Cannot delete a completed session',
+  },
   EXERCISE_NOT_SUBMITTED: {
     vi: 'Học sinh chưa nộp bài tập — không thể chấm',
     en: 'Student has not submitted this exercise yet',
@@ -195,6 +199,10 @@ export const ERROR_TRANSLATIONS = {
   EXERCISE_ALREADY_GRADED: {
     vi: 'Bài tập đã được chấm — không thể nộp lại',
     en: 'Exercise already graded — cannot re-submit',
+  },
+  EXERCISE_ANSWER_KEY_RELEASED: {
+    vi: 'Học sinh đã xem đáp án — không thể yêu cầu nộp lại',
+    en: 'The answer key was already released — cannot request a resubmission',
   },
   EXERCISE_SUBMIT_NOT_ALLOWED: {
     vi: 'Bạn không thể nộp bài tập này',
@@ -276,6 +284,10 @@ export const ERROR_TRANSLATIONS = {
     en: 'key query param is required',
   },
   FILE_NOT_FOUND: { vi: 'Không tìm thấy tệp', en: 'File not found' },
+  FILE_KEY_NOT_ALLOWED: {
+    vi: 'Không được gắn tệp không thuộc quyền của bạn',
+    en: 'You cannot attach a file you do not have access to',
+  },
   CLOUDFLARE_R2_NOT_CONFIGURED: {
     vi: 'Cloudflare R2 chưa được cấu hình',
     en: 'Cloudflare R2 not configured',

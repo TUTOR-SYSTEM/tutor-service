@@ -38,5 +38,5 @@ ENV GIT_COMMIT=${GIT_COMMIT}
 LABEL org.opencontainers.image.revision=${GIT_COMMIT}
 
 USER node
-EXPOSE 4003
+EXPOSE 4001
 CMD ["node", "dist/main"]

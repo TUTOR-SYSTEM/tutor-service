@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { FileAccessService } from 'src/database/file-access.service';
 import { ERROR_MESSAGES } from 'src/data/constants';
 import { SessionService } from 'src/features/session/session.service';
 import { SessionRepository } from 'src/features/session/session.repository';
@@ -26,7 +27,10 @@ describe('SessionService', () => {
   let lessonService: { getLessonByIdService: jest.Mock };
   let userService: { getUserRoleById: jest.Mock };
 
+  let fileAccess: { assertKeysUsable: jest.Mock };
+
   beforeEach(async () => {
+    fileAccess = { assertKeysUsable: jest.fn().mockResolvedValue(undefined) };
     repo = {
       create: jest.fn(),
       createMany: jest.fn(),
@@ -58,6 +62,7 @@ describe('SessionService', () => {
       providers: [
         SessionService,
         { provide: SessionRepository, useValue: repo },
+        { provide: FileAccessService, useValue: fileAccess },
         { provide: ClassService, useValue: classService },
         { provide: LessonService, useValue: lessonService },
         { provide: UserService, useValue: userService },
@@ -86,18 +91,14 @@ describe('SessionService', () => {
       expect(userService.getUserRoleById).not.toHaveBeenCalled();
     });
 
-    it('validates an explicit tutorId that differs from the acting user', async () => {
-      repo.create.mockResolvedValue({ id: SESSION_ID });
-
-      await service.createSessionService({
-        userId: USER_ID,
-        data: { classId: CLASS_ID, tutorId: OTHER_USER_ID } as never,
-      });
-
-      expect(userService.getUserRoleById).toHaveBeenCalledWith(OTHER_USER_ID);
-      expect(repo.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ tutorId: OTHER_USER_ID }) }),
-      );
+    it('rejects an explicit tutorId that is not the class tutor, without inserting', async () => {
+      await expect(
+        service.createSessionService({
+          userId: USER_ID,
+          data: { classId: CLASS_ID, tutorId: OTHER_USER_ID } as never,
+        }),
+      ).rejects.toThrow(new NotFoundException(ERROR_MESSAGES.TUTOR_NOT_FOUND));
+      expect(repo.create).not.toHaveBeenCalled();
     });
 
     it('rejects an explicit tutorId that is a STUDENT (not a teacher) and does not insert', async () => {
@@ -349,6 +350,15 @@ describe('SessionService', () => {
       await expect(service.delSessionService({ userId: USER_ID, id: SESSION_ID })).resolves.toEqual(
         { id: SESSION_ID },
       );
+    });
+
+    it('refuses to delete a COMPLETED session (keeps attendance and graded work)', async () => {
+      repo.getById.mockResolvedValue({ id: SESSION_ID, classId: CLASS_ID, status: 'COMPLETED' });
+
+      await expect(service.delSessionService({ userId: USER_ID, id: SESSION_ID })).rejects.toThrow(
+        new ConflictException(ERROR_MESSAGES.SESSION_COMPLETED_DELETE_NOT_ALLOWED),
+      );
+      expect(repo.del).not.toHaveBeenCalled();
     });
 
     it('does not delete a session the user does not own', async () => {

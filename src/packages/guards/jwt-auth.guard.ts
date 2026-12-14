@@ -51,10 +51,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function parseJwtUserRole(value: unknown): JwtUserRole {
   if (typeof value != 'string') throw new UnauthorizedException('Check role user failed ...');
-  if (typeof value === 'string' && (JWT_ROLES as readonly string[]).includes(value)) {
+  if ((JWT_ROLES as readonly string[]).includes(value)) {
     return value as JwtUserRole;
   }
-  return 'STUDENT';
+  // an unknown role is a malformed token, not a student
+  throw new UnauthorizedException('Check role user failed ...');
 }
 
 function parseAccessPayload(decoded: unknown): JwtGuardUser {

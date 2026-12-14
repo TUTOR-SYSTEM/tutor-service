@@ -21,6 +21,7 @@ import { SessionService } from '../session/session.service';
 import { LessonService } from '../lesson/lesson.service';
 import { ClassService } from '../class/class.service';
 import { NotificationNotifier } from '../notification/notification.notifier';
+import { FileAccessService } from '../../database/file-access.service';
 
 @Injectable()
 export class ExerciseService {
@@ -32,6 +33,7 @@ export class ExerciseService {
     private readonly lessonService: LessonService,
     private readonly classService: ClassService,
     private readonly notifier: NotificationNotifier,
+    private readonly fileAccess: FileAccessService,
   ) {}
 
   // answer keys are only visible to the tutor/admin until graded; a student who is asked to
@@ -205,13 +207,13 @@ export class ExerciseService {
 
     await this.assertParties(data.tutorId, data.studentId);
 
-    // a student may only send work to a tutor of a class they attend. With a session the session
+    // tutor and student must share a class: a student only sends work to their own tutor, and a
+    // tutor only creates (then grades) work for a student they teach. With a session the session
     // check below enforces this; without one nothing else would.
-    const actorIsStudent = !isAdminRole(role) && userId === data.studentId;
-    if (actorIsStudent && !data.sessionId) {
+    if (!isAdminRole(role) && !data.sessionId) {
       const teaches = await this.repo.isTutorOfStudentClass({
         tutorId: data.tutorId,
-        studentId: userId,
+        studentId: data.studentId,
       });
       if (!teaches) throw new ForbiddenException(ERROR_MESSAGES.EXERCISE_SUBMIT_NOT_ALLOWED);
     }
@@ -219,6 +221,12 @@ export class ExerciseService {
     const isStaff = isAdminRole(role) || role === 'TUTOR';
     const payload =
       !isStaff && data.issueUrls && data.issueUrls.length > 0 ? { ...data, issueUrls: [] } : data;
+
+    await this.fileAccess.assertKeysUsable({
+      userId,
+      role,
+      files: [...(payload.issueUrls ?? []), ...(data.exerciseUrls ?? [])],
+    });
 
     await this.resolveRefs({ userId, role, sessionId: data.sessionId, lessonId: data.lessonId });
 
@@ -337,6 +345,7 @@ export class ExerciseService {
     if (found.status === 'GRADED') {
       throw new BadRequestException(ERROR_MESSAGES.EXERCISE_ALREADY_GRADED);
     }
+    await this.fileAccess.assertKeysUsable({ userId, role, files: data.exerciseUrls });
 
     // conditional write: a grade that lands between the read above and this update wins
     const updated = await this.repo.update({
@@ -371,6 +380,11 @@ export class ExerciseService {
     }
     if (found.status === 'ASSIGNED') {
       throw new BadRequestException(ERROR_MESSAGES.EXERCISE_NOT_SUBMITTED);
+    }
+    // once graded with an answer key the student has seen the solution; reopening the attempt
+    // would let them resubmit a copy of it
+    if (found.status === 'GRADED' && (found.answerKeyUrls?.length ?? 0) > 0) {
+      throw new ConflictException(ERROR_MESSAGES.EXERCISE_ANSWER_KEY_RELEASED);
     }
 
     const comment = data?.comment ?? null;
@@ -423,6 +437,8 @@ export class ExerciseService {
     if (found.status === 'ASSIGNED') {
       throw new BadRequestException(ERROR_MESSAGES.EXERCISE_NOT_SUBMITTED);
     }
+
+    await this.fileAccess.assertKeysUsable({ userId, role, files: data.answerKeyUrls });
 
     // intentional: the assigned tutor may re-grade an already GRADED exercise to correct a score
     const graded = await this.repo.update({
