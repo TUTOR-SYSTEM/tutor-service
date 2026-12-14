@@ -365,6 +365,25 @@ describe('ClassService', () => {
       });
     });
 
+    it('releases the parent/tutor link of students dropped from the roster', async () => {
+      repo.getClassByField.mockResolvedValue(existing);
+      repo.getRosterStudentIds.mockResolvedValue([STUDENT_A, STUDENT_B]);
+      repo.updateWithRoster.mockResolvedValue({ ...existing });
+
+      await service.updateClassService({
+        userId: TUTOR_ID,
+        role: 'TUTOR',
+        id: CLASS_ID,
+        data: { studentIds: [STUDENT_A] },
+      });
+
+      expect(userLink.releaseStudentParent).toHaveBeenCalledTimes(1);
+      expect(userLink.releaseStudentParent).toHaveBeenCalledWith(
+        { id: TUTOR_ID, role: 'TUTOR' },
+        { classId: CLASS_ID, studentId: STUDENT_B },
+      );
+    });
+
     it('refuses a student list containing a non-student and does not sync', async () => {
       repo.getClassByField.mockResolvedValue(existing);
       user.getUserRolesByIds.mockResolvedValue([
@@ -1012,6 +1031,7 @@ describe('ClassService', () => {
       expect(repo.addStudents).toHaveBeenCalledWith({
         classId: CLASS_ID,
         studentIds: [STUDENT_A, STUDENT_B],
+        maxStudents: expect.any(Number),
       });
       expect(result).toEqual({
         classId: CLASS_ID,
@@ -1019,6 +1039,16 @@ describe('ClassService', () => {
         skipped: 0,
         studentIds: [STUDENT_A, STUDENT_B],
       });
+    });
+
+    it('rejects when a concurrent add filled the class (capacity re-checked under lock)', async () => {
+      repo.getClassByField.mockResolvedValue({ id: CLASS_ID, tutorId: TUTOR_ID });
+      repo.addStudents.mockResolvedValue(null);
+
+      await expect(service.addStudentsService(input([STUDENT_A]))).rejects.toThrow(
+        new BadRequestException(ERROR_MESSAGES.CLASS_CAPACITY_EXCEEDED),
+      );
+      expect(userLink.linkStudentsToTutor).not.toHaveBeenCalled();
     });
 
     it('reports already-enrolled students as skipped, not added', async () => {

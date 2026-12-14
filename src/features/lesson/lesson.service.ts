@@ -7,13 +7,15 @@ import {
   type UpdateLessonDto,
   type GetLessonsQueryDto,
 } from '@packages/entities';
-import { canActOnOwned, checkUuidValid } from '@packages/helpers';
+import { canActOnOwned, checkUuidValid, hideLessonExercisesFor } from '@packages/helpers';
+import { FileAccessService } from '../../database/file-access.service';
 
 @Injectable()
 export class LessonService {
   constructor(
     private readonly lessonRepository: LessonRepository,
     private readonly curriculumRepository: CurriculumRepository,
+    private readonly fileAccess: FileAccessService,
   ) {}
 
   /** Writes are limited to the curriculum's owner (ADMIN bypasses); anyone else gets a 404. */
@@ -54,10 +56,22 @@ export class LessonService {
     }
     await this.assertCurriculumOwner(curriculumId, userId, role);
     if (chapterId) await this.assertChapterInCurriculum(chapterId, curriculumId);
+    await this.fileAccess.assertKeysUsable({
+      userId,
+      role,
+      files: [...(data.theoryUrls ?? []), ...(data.exerciseUrls ?? [])],
+    });
     return await this.lessonRepository.create({ curriculumId, chapterId, data });
   }
 
-  async getAllLessonsService({ query }: { query: GetLessonsQueryDto }) {
+  async getAllLessonsService({
+    query,
+    role,
+  }: {
+    query: GetLessonsQueryDto;
+    userId?: string;
+    role?: string | null;
+  }) {
     const { curriculumId, chapterId, page, limit } = query;
     if (!curriculumId || !checkUuidValid({ data: curriculumId })) {
       throw new BadRequestException(ERROR_MESSAGES.CURRICULUM_ID_MUST_BE_UUID);
@@ -65,17 +79,18 @@ export class LessonService {
     if (chapterId && !checkUuidValid({ data: chapterId })) {
       throw new BadRequestException(ERROR_MESSAGES.CHAPTER_ID_MUST_BE_UUID);
     }
-    return await this.lessonRepository.findAll({ curriculumId, chapterId, page, limit });
+    const result = await this.lessonRepository.findAll({ curriculumId, chapterId, page, limit });
+    return { ...result, lessons: result.lessons.map((l) => hideLessonExercisesFor(l, role)) };
   }
 
-  async getLessonByIdService({ id }: { id: string }) {
+  async getLessonByIdService({ id, role }: { id: string; userId?: string; role?: string | null }) {
     if (!id || !checkUuidValid({ data: id })) {
       throw new BadRequestException(ERROR_MESSAGES.LESSON_ID_INVALID);
     }
     // catalog read (no owner check); a missing lesson is a 404, never null + 200
     const lesson = await this.lessonRepository.findById(id);
     if (!lesson) throw new NotFoundException(ERROR_MESSAGES.LESSON_NOT_FOUND);
-    return lesson;
+    return hideLessonExercisesFor(lesson, role);
   }
 
   async updateLessonService({
@@ -106,6 +121,11 @@ export class LessonService {
     if (!Object.values(safeData).some((v) => v !== undefined)) {
       throw new BadRequestException(ERROR_MESSAGES.VALIDATION_FAILED);
     }
+    await this.fileAccess.assertKeysUsable({
+      userId,
+      role,
+      files: [...(safeData.theoryUrls ?? []), ...(safeData.exerciseUrls ?? [])],
+    });
     return await this.lessonRepository.update(id, safeData);
   }
 

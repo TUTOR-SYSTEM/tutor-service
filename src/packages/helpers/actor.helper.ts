@@ -16,3 +16,21 @@ export function canActOnOwned(actor: ActorRef, ownerId: string | null | undefine
   if (isAdminRole(actor.role)) return true;
   return !!ownerId && !!actor.userId && ownerId === actor.userId;
 }
+
+/** TUTOR or ADMIN: may see a lesson's exercise files outside the session gate. */
+export function isStaffRole(role: string | null | undefined): boolean {
+  return role === 'TUTOR' || isAdminRole(role);
+}
+
+/**
+ * Students and parents see a lesson's exercise files only through the class/session views, which
+ * unlock them once the session is COMPLETED. Catalog reads blank them for a known non-staff role.
+ * An unknown role (caller sent no actor) is left as is so existing gateway calls keep working.
+ */
+export function hideLessonExercisesFor<T extends { exerciseUrls?: unknown }>(
+  lesson: T,
+  role: string | null | undefined,
+): T {
+  if (!role || isStaffRole(role)) return lesson;
+  return { ...lesson, exerciseUrls: [] };
+}

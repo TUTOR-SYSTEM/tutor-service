@@ -34,7 +34,8 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:?set RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
       PORT: '4001'
-      NODE_ENV: development
+      # production by default: no stack traces, Swagger off, CORS_ORIGINS required
+      NODE_ENV: ${NODE_ENV:-production}
     networks: [app-network]
 
 networks:

@@ -44,4 +44,28 @@ describe('HttpExceptionFilter', () => {
 
     expect(body.errors).toEqual(errors);
   });
+
+  describe('stack traces', () => {
+    const env = { ...process.env };
+    const boom = () => new HttpException('boom', HttpStatus.INTERNAL_SERVER_ERROR);
+    afterEach(() => {
+      process.env = { ...env };
+    });
+
+    it('never returns a stack trace by default, even outside production', () => {
+      delete process.env.EXPOSE_ERROR_STACK;
+      process.env.NODE_ENV = 'development';
+
+      expect(run(boom()).body).not.toHaveProperty('trace');
+    });
+
+    it('returns a stack trace only when explicitly enabled outside production', () => {
+      process.env.EXPOSE_ERROR_STACK = 'true';
+      process.env.NODE_ENV = 'development';
+      expect(run(boom()).body).toHaveProperty('trace');
+
+      process.env.NODE_ENV = 'production';
+      expect(run(boom()).body).not.toHaveProperty('trace');
+    });
+  });
 });

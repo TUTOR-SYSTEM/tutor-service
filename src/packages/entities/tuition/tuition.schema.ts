@@ -5,7 +5,11 @@ export const tuitionStatusEnum = z.enum(['PAID', 'UNPAID', 'OVERDUE']);
 export const createTuitionSchema = z.object({
   classId: z.string().uuid('Invalid class ID'),
   studentId: z.string().uuid('Invalid student ID'),
-  amount: z.coerce.number({ message: 'Amount is required' }).min(0, 'Amount must be positive'),
+  amount: z.coerce
+    .number({ message: 'Amount is required' })
+    .min(0, 'Amount must be positive')
+    // column is Decimal(14,2): a larger value would overflow into a 500
+    .max(999_999_999_999.99, 'Amount too large'),
   // nullable() first: `z.coerce.date()` alone turns null into 1970-01-01.
   dueDate: z.coerce.date().nullable().optional(),
   paidDate: z.coerce.date().nullable().optional(),

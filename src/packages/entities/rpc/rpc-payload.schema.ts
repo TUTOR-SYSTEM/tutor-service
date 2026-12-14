@@ -48,6 +48,13 @@ const actor = {
   role: z.string().nullish(),
 };
 
+// catalog reads: the gateway may forward the actor (then the identity seal is checked and the role
+// hides exercise files from students/parents); make it required once the gateway always sends it
+const optionalActor = {
+  userId: uuid.optional(),
+  role: z.string().nullish(),
+};
+
 // class
 export const classCreatePayloadSchema = z.object({ ...actor, data: createClassSchema });
 export const classUpdatePayloadSchema = z.object({
@@ -94,8 +101,11 @@ export const chapterCreatePayloadSchema = z.object({
   curriculumId: uuid,
   data: createChapterSchema,
 });
-export const chapterGetAllPayloadSchema = z.object({ query: getChaptersQuerySchema });
-export const chapterIdPayloadSchema = z.object({ id: uuid });
+export const chapterGetAllPayloadSchema = z.object({
+  ...optionalActor,
+  query: getChaptersQuerySchema,
+});
+export const chapterIdPayloadSchema = z.object({ ...optionalActor, id: uuid });
 export const chapterDeletePayloadSchema = z.object({ ...actor, id: uuid });
 export const chapterUpdatePayloadSchema = z.object({
   ...actor,
@@ -108,8 +118,11 @@ export const lessonCreatePayloadSchema = z.object({
   chapterId: uuid.nullish(),
   data: createLessonBodySchema,
 });
-export const lessonGetAllPayloadSchema = z.object({ query: getLessonsQuerySchema });
-export const lessonIdPayloadSchema = z.object({ id: uuid });
+export const lessonGetAllPayloadSchema = z.object({
+  ...optionalActor,
+  query: getLessonsQuerySchema,
+});
+export const lessonIdPayloadSchema = z.object({ ...optionalActor, id: uuid });
 export const lessonDeletePayloadSchema = z.object({ ...actor, id: uuid });
 export const lessonUpdatePayloadSchema = z.object({
   ...actor,

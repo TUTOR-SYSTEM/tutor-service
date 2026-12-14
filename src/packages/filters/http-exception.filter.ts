@@ -60,7 +60,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
       message,
       errors,
       path: request.url,
-      ...(status >= 500 && process.env.NODE_ENV !== 'production' && { trace: exception.stack }),
+      // stack traces are opt-in: NODE_ENV alone is easy to leave on `development` in a deployment
+      ...(status >= 500 &&
+        process.env.EXPOSE_ERROR_STACK === 'true' &&
+        process.env.NODE_ENV !== 'production' && { trace: exception.stack }),
       timestamp: new Date().toISOString(),
     });
   }

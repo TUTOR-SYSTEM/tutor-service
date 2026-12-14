@@ -31,6 +31,34 @@ const flattenEnrollment = ({ student, createdAt, ...rest }: EnrollmentWithStuden
 export class ClassRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Keep the class chat in step with the roster: enrolled students join it, removed students
+   * leave it. Other members (e.g. a parent the tutor added) are left alone.
+   */
+  private async syncClassConversation(
+    tx: Prisma.TransactionClient,
+    classId: string,
+    { add, remove }: { add: string[]; remove: string[] },
+  ) {
+    if (add.length === 0 && remove.length === 0) return;
+    const conv = await tx.conversation.findFirst({
+      where: { classId, type: 'CLASS' },
+      select: { id: true },
+    });
+    if (!conv) return;
+    if (remove.length > 0) {
+      await tx.conversationParticipant.deleteMany({
+        where: { conversationId: conv.id, userId: { in: remove } },
+      });
+    }
+    if (add.length > 0) {
+      await tx.conversationParticipant.createMany({
+        data: add.map((userId) => ({ conversationId: conv.id, userId })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
   async getClassByField({ field, value }: { field: string; value: string }) {
     const fields = ['id', 'name', 'code'];
     if (!fields.includes(field)) return null;
@@ -103,6 +131,10 @@ export class ClassRepository {
       return await this.prisma.$transaction(async (tx) => {
         const updated = await tx.class.update({ where: { id }, data: this.buildUpdateData(data) });
         if (studentIds) {
+          const before = await tx.classStudent.findMany({
+            where: { classId: id },
+            select: { studentId: true },
+          });
           await tx.classStudent.deleteMany({
             where: { classId: id, studentId: { notIn: studentIds } },
           });
@@ -110,6 +142,14 @@ export class ClassRepository {
             data: studentIds.map((studentId) => ({ classId: id, studentId })),
             skipDuplicates: true,
           });
+          const kept = new Set(studentIds);
+          await this.syncClassConversation(tx, id, {
+            add: studentIds,
+            remove: before.map((r) => r.studentId).filter((sid) => !kept.has(sid)),
+          });
+        }
+        if (data.tutorId) {
+          await this.syncClassConversation(tx, id, { add: [data.tutorId], remove: [] });
         }
         return updated;
       });
@@ -265,17 +305,46 @@ export class ClassRepository {
   /** Thêm học sinh vào lớp và gán gia sư lớp cho họ, trong cùng một transaction. */
   /** Removes one student's enrollment in a class; returns how many rows were deleted (0 or 1). */
   async removeStudent({ classId, studentId }: { classId: string; studentId: string }) {
-    const { count } = await this.prisma.classStudent.deleteMany({ where: { classId, studentId } });
-    return count;
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.classStudent.deleteMany({ where: { classId, studentId } });
+      if (count > 0)
+        await this.syncClassConversation(tx, classId, { add: [], remove: [studentId] });
+      return count;
+    });
   }
 
   // enroll one or many students; duplicates (already enrolled) are skipped via the (class_id, student_id)
   // unique index and not returned. The tutor/parent link is set by user-service (see UserLinkClient).
-  async addStudents({ classId, studentIds }: { classId: string; studentIds: string[] }) {
+  // Capacity is re-checked under a row lock on the class, so two concurrent adds cannot both pass
+  // the service's pre-check and overfill it. Returns null when the class would exceed `maxStudents`.
+  async addStudents({
+    classId,
+    studentIds,
+    maxStudents,
+  }: {
+    classId: string;
+    studentIds: string[];
+    maxStudents: number;
+  }) {
     if (studentIds.length === 0) return [];
-    return this.prisma.classStudent.createManyAndReturn({
-      data: studentIds.map((studentId) => ({ classId, studentId })),
-      skipDuplicates: true,
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM classes WHERE id = ${classId}::uuid FOR UPDATE`;
+      const roster = await tx.classStudent.findMany({
+        where: { classId },
+        select: { studentId: true },
+      });
+      const enrolled = new Set(roster.map((r) => r.studentId));
+      const newcomers = studentIds.filter((sid) => !enrolled.has(sid));
+      if (enrolled.size + newcomers.length > maxStudents) return null;
+      const inserted = await tx.classStudent.createManyAndReturn({
+        data: studentIds.map((studentId) => ({ classId, studentId })),
+        skipDuplicates: true,
+      });
+      await this.syncClassConversation(tx, classId, {
+        add: inserted.map((row) => row.studentId),
+        remove: [],
+      });
+      return inserted;
     });
   }
 

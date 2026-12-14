@@ -1,10 +1,12 @@
 import z from 'zod';
 
 const fileUrlSchema = z.object({
-  name: z.string(),
-  url: z.string(),
-  key: z.string(),
+  name: z.string().max(255),
+  url: z.string().max(2048),
+  key: z.string().min(1).max(512),
 });
+
+const MAX_FILES = 20;
 
 export const exerciseStatusEnum = z.enum(['ASSIGNED', 'SUBMITTED', 'GRADED', 'RESUBMIT']);
 
@@ -25,8 +27,8 @@ export const createExerciseSchema = z.object({
     .uuid({
       message: 'studentId Id must be uuid ...',
     }),
-  issueUrls: z.array(fileUrlSchema).optional().nullable(),
-  exerciseUrls: z.array(fileUrlSchema).optional().nullable(),
+  issueUrls: z.array(fileUrlSchema).max(MAX_FILES).optional().nullable(),
+  exerciseUrls: z.array(fileUrlSchema).max(MAX_FILES).optional().nullable(),
   status: exerciseStatusEnum.optional(),
 });
 
@@ -35,7 +37,7 @@ export const createExerciseSchema = z.object({
  * SUBMITTED) may change. Grading fields are tutor-only via the grade endpoint.
  */
 export const submitExerciseSchema = z.object({
-  exerciseUrls: z.array(fileUrlSchema).min(1, 'Cần ít nhất một tệp bài làm'),
+  exerciseUrls: z.array(fileUrlSchema).min(1, 'Cần ít nhất một tệp bài làm').max(MAX_FILES),
 });
 
 /** Tutor grading payload. Score is on a 0–10 scale. */

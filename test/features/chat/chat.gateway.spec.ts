@@ -22,6 +22,7 @@ type FakeSocket = {
   join: jest.Mock;
   leave: jest.Mock;
   rooms: Set<string>;
+  data: Record<string, unknown>;
 };
 
 const makeSocket = (id: string): FakeSocket => ({
@@ -31,12 +32,13 @@ const makeSocket = (id: string): FakeSocket => ({
   join: jest.fn(),
   leave: jest.fn(),
   rooms: new Set(),
+  data: {},
 });
 
 describe('ChatGateway', () => {
   let prisma: PrismaMock;
   let emit: jest.Mock;
-  let server: { emit: jest.Mock; to: jest.Mock };
+  let server: { emit: jest.Mock; to: jest.Mock; in: jest.Mock };
   let messageService: {
     createMessage: jest.Mock;
     updateMessageStatus: jest.Mock;
@@ -78,7 +80,13 @@ describe('ChatGateway', () => {
     const config = { get: jest.fn(() => 'test-secret') };
 
     emit = jest.fn();
-    server = { emit: jest.fn(), to: jest.fn(() => ({ emit })) };
+    server = {
+      emit: jest.fn(),
+      to: jest.fn(() => ({ emit })),
+      in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([]) })),
+    };
+    // nobody shares a conversation unless a test says so
+    prisma.conversationParticipant.findMany.mockResolvedValue([]);
     messageService = {
       createMessage: jest.fn().mockImplementation((conversationId, senderId, content) =>
         Promise.resolve({
@@ -112,28 +120,60 @@ describe('ChatGateway', () => {
 
   describe('presence with several sockets per user (TS-14)', () => {
     it('stays online until the last socket of the user disconnects', async () => {
+      prisma.conversationParticipant.findMany.mockResolvedValue([{ userId: OTHER_ID }]);
+      const statusEvents = (status: string) =>
+        emit.mock.calls.filter(([name, body]) => name === 'user:status' && body.status === status);
+
       const tab1 = await connect(makeSocket('u1-a'));
       const tab2 = await connect(makeSocket('u1-b'));
 
       expect(gateway.isUserOnline(USER_ID)).toBe(true);
       // only the first socket flips the user online
-      const onlineEvents = server.emit.mock.calls.filter(
-        ([name, body]) => name === 'user:status' && body.status === 'online',
-      );
-      expect(onlineEvents).toHaveLength(1);
+      expect(statusEvents('online')).toHaveLength(1);
 
       gateway.handleDisconnect(tab1 as never);
+      await new Promise((resolve) => setImmediate(resolve));
       expect(gateway.isUserOnline(USER_ID)).toBe(true);
-      expect(server.emit).not.toHaveBeenCalledWith('user:status', {
-        userId: USER_ID,
-        status: 'offline',
-      });
+      expect(statusEvents('offline')).toHaveLength(0);
 
       gateway.handleDisconnect(tab2 as never);
+      await new Promise((resolve) => setImmediate(resolve));
       expect(gateway.isUserOnline(USER_ID)).toBe(false);
-      expect(server.emit).toHaveBeenCalledWith('user:status', {
-        userId: USER_ID,
-        status: 'offline',
+      expect(statusEvents('offline')).toHaveLength(1);
+    });
+
+    it('sends presence only to users who share a conversation (TS-01)', async () => {
+      prisma.conversationParticipant.findMany.mockResolvedValue([{ userId: OTHER_ID }]);
+
+      const socket = await connect(makeSocket('u1-a'));
+
+      expect(socket.join).toHaveBeenCalledWith(`user:${USER_ID}`);
+      expect(server.to).toHaveBeenCalledWith([`user:${OTHER_ID}`]);
+      expect(server.emit).not.toHaveBeenCalledWith('user:status', expect.anything());
+    });
+
+    it('sends no presence at all to a user with no contacts', async () => {
+      await connect(makeSocket('u1-a'));
+
+      expect(emit).not.toHaveBeenCalledWith('user:status', expect.anything());
+      expect(server.emit).not.toHaveBeenCalled();
+    });
+
+    it('user:get-online lists only online contacts', async () => {
+      await connect(makeSocket('u2-a'));
+      const mine = await connect(makeSocket('u1-a'));
+      prisma.conversationParticipant.findMany.mockResolvedValue([]);
+      mine.userId = USER_ID;
+
+      await expect(gateway.handleGetOnlineUsers(mine as never)).resolves.toEqual({
+        event: 'user:list-online',
+        data: [],
+      });
+
+      prisma.conversationParticipant.findMany.mockResolvedValue([{ userId: OTHER_ID }]);
+      await expect(gateway.handleGetOnlineUsers(mine as never)).resolves.toEqual({
+        event: 'user:list-online',
+        data: [OTHER_ID],
       });
     });
 
@@ -199,7 +239,7 @@ describe('ChatGateway', () => {
       expect(messageService.createMessage).toHaveBeenCalledTimes(1);
     });
 
-    it('allows at most MESSAGE_RATE_LIMIT_MAX messages per socket per window', async () => {
+    it('allows at most MESSAGE_RATE_LIMIT_MAX messages per user per window', async () => {
       const now = 1_000_000;
       jest.spyOn(Date, 'now').mockReturnValue(now);
       const socket = await connect(makeSocket('u1-a'));
@@ -215,7 +255,7 @@ describe('ChatGateway', () => {
       });
       expect(messageService.createMessage).toHaveBeenCalledTimes(MESSAGE_RATE_LIMIT_MAX);
 
-      // the rate limit is per socket: a second socket of another user is unaffected
+      // the rate limit is per user: another user is unaffected
       const other = await connect(makeSocket('u2-a'));
       expect(
         await gateway.handleMessage(other as never, { conversationId: CONV_ID, content: 'hi' }),
@@ -224,6 +264,18 @@ describe('ChatGateway', () => {
       // and it resets once the window has passed
       jest.spyOn(Date, 'now').mockReturnValue(now + MESSAGE_RATE_WINDOW_MS);
       expect(await send()).toMatchObject({ event: 'message:sent' });
+    });
+    it('shares one rate window across all sockets of the same user', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(2_000_000);
+      const tab1 = await connect(makeSocket('u1-a'));
+      const tab2 = await connect(makeSocket('u1-b'));
+
+      for (let i = 0; i < MESSAGE_RATE_LIMIT_MAX; i++) {
+        await gateway.handleMessage(tab1 as never, { conversationId: CONV_ID, content: 'hi' });
+      }
+      expect(
+        await gateway.handleMessage(tab2 as never, { conversationId: CONV_ID, content: 'hi' }),
+      ).toMatchObject({ event: 'message:error' });
     });
   });
 

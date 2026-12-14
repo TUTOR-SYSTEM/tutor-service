@@ -46,13 +46,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private readonly sessionTimers = new Map<string, ReturnType<typeof setTimeout>>(); // socketId -> expiry timer
   private readonly onlineUsers = new Map<string, Set<string>>(); // userId -> socketIds (one user, many tabs)
-  private readonly messageWindows = new Map<string, { count: number; windowStart: number }>(); // socketId -> message:send window
+  private readonly messageWindows = new Map<string, { count: number; windowStart: number }>(); // userId -> message:send window
 
-  // fixed-window limit per socket for message:send
-  private allowMessageSend(socketId: string, now = Date.now()): boolean {
-    const window = this.messageWindows.get(socketId);
+  // fixed-window limit per user (not per socket: opening more sockets must not raise the limit)
+  private allowMessageSend(userId: string, now = Date.now()): boolean {
+    const window = this.messageWindows.get(userId);
     if (!window || now - window.windowStart >= MESSAGE_RATE_WINDOW_MS) {
-      this.messageWindows.set(socketId, { count: 1, windowStart: now });
+      this.messageWindows.set(userId, { count: 1, windowStart: now });
       return true;
     }
     if (window.count >= MESSAGE_RATE_LIMIT_MAX) return false;
@@ -68,6 +68,32 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly conversationService: ConversationService,
     private readonly rmqProducer: RmqProducer,
   ) {}
+
+  private static userRoom(userId: string) {
+    return `user:${userId}`;
+  }
+
+  // people who share at least one conversation with `userId`: the only ones who see their presence
+  private async contactIds(userId: string): Promise<string[]> {
+    const rows = await this.prisma.conversationParticipant.findMany({
+      where: { userId: { not: userId }, conversation: { participants: { some: { userId } } } },
+      select: { userId: true },
+      distinct: ['userId'],
+    });
+    return rows.map((row) => row.userId);
+  }
+
+  private async emitPresence(userId: string, status: 'online' | 'offline') {
+    try {
+      const contacts = await this.contactIds(userId);
+      if (contacts.length === 0) return;
+      this.server
+        .to(contacts.map((id) => ChatGateway.userRoom(id)))
+        .emit('user:status', { userId, status });
+    } catch (error) {
+      this.logger.warn(`[WS] Presence broadcast failed: ${String(error)}`);
+    }
+  }
 
   // same rules as JwtAuthGuard: access token carries a session id that must still be live in redis
   private async isSessionLive(userId: string, sid: unknown): Promise<boolean> {
@@ -137,6 +163,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.userRole = decoded.role;
       client.userEmail = decoded.email;
       client.sessionId = decoded.sid;
+      client.data.userId = userId;
+      void client.join(ChatGateway.userRoom(userId));
 
       const sockets = this.onlineUsers.get(userId) ?? new Set<string>();
       const wasOffline = sockets.size === 0;
@@ -144,7 +172,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.onlineUsers.set(userId, sockets);
 
       if (wasOffline) {
-        this.server.emit('user:status', { userId, status: 'online' });
+        await this.emitPresence(userId, 'online');
       }
 
       this.logger.log(`[WS] User connected (${client.id})`);
@@ -160,14 +188,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       clearTimeout(timer);
       this.sessionTimers.delete(client.id);
     }
-    this.messageWindows.delete(client.id);
     if (client.userId) {
       const sockets = this.onlineUsers.get(client.userId);
       if (!sockets?.delete(client.id)) return; // this socket was never registered as online
       // offline only once the user's last socket is gone
       if (sockets.size === 0) {
         this.onlineUsers.delete(client.userId);
-        this.server.emit('user:status', { userId: client.userId, status: 'offline' });
+        this.messageWindows.delete(client.userId);
+        void this.emitPresence(client.userId, 'offline');
       }
       this.logger.log(`[WS] User disconnected (${client.id})`);
     }
@@ -186,7 +214,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { event: 'message:error', data: { error: 'Session expired' } };
     }
 
-    if (!this.allowMessageSend(client.id)) {
+    if (!this.allowMessageSend(client.userId)) {
       return { event: 'message:error', data: { error: 'Too many messages, slow down' } };
     }
     if (!messageContentSchema.safeParse(data?.content).success) {
@@ -210,6 +238,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         status: message.status,
       };
 
+      await this.dropStaleRoomMembers(data.conversationId);
       this.server.to(data.conversationId).emit('message:receive', messagePayload);
 
       return { event: 'message:sent', data: { messageId: message.id, status: 'delivered' } };
@@ -231,6 +260,26 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
     void client.join(data.conversationId);
     return { event: 'conversation:joined', data: { conversationId: data.conversationId } };
+  }
+
+  // a socket stays in a room after its user is removed from the conversation (left the class,
+  // removed from a group); drop those sockets before broadcasting
+  private async dropStaleRoomMembers(conversationId: string) {
+    try {
+      const [sockets, rows] = await Promise.all([
+        this.server.in(conversationId).fetchSockets(),
+        this.prisma.conversationParticipant.findMany({
+          where: { conversationId },
+          select: { userId: true },
+        }),
+      ]);
+      const members = new Set(rows.map((row) => row.userId));
+      for (const socket of sockets) {
+        if (!members.has(socket.data?.userId)) socket.leave(conversationId);
+      }
+    } catch (error) {
+      this.logger.warn(`[WS] Room clean-up failed: ${String(error)}`);
+    }
   }
 
   private async isParticipant(conversationId: string, userId: string): Promise<boolean> {
@@ -280,9 +329,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
+  // only the caller's contacts (people they share a conversation with), not every online user
   @SubscribeMessage('user:get-online')
-  handleGetOnlineUsers() {
-    const onlineUserIds = Array.from(this.onlineUsers.keys());
+  async handleGetOnlineUsers(@ConnectedSocket() client: AuthenticatedSocket) {
+    if (!client?.userId) return { event: 'user:list-online', data: [] };
+    const contacts = await this.contactIds(client.userId);
+    const onlineUserIds = contacts.filter((id) => this.onlineUsers.has(id));
     return { event: 'user:list-online', data: onlineUserIds };
   }
 
