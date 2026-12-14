@@ -18,6 +18,7 @@ import { ClassService } from '../class/class.service';
 import { LessonService } from '../lesson/lesson.service';
 import { UserService } from '../user/user.service';
 import { NotificationNotifier } from '../notification/notification.notifier';
+import { FileAccessService } from '../../database/file-access.service';
 
 const formatVn = (value: unknown) => {
   const d = new Date(value as string);
@@ -35,6 +36,7 @@ export class SessionService {
     private readonly lessonService: LessonService,
     private readonly userService: UserService,
     private readonly notifier: NotificationNotifier,
+    private readonly fileAccess: FileAccessService,
   ) {}
 
   /** Thông báo cho mọi học sinh trong lớp (lỗi chỉ log, không ảnh hưởng nghiệp vụ). */
@@ -86,12 +88,10 @@ export class SessionService {
       if (!lesson) throw new NotFoundException(ERROR_MESSAGES.LESSON_NOT_FOUND);
     }
 
-    // default the session tutor to the class tutor; an explicit tutorId must be a TUTOR/ADMIN
-    // user, otherwise a student could be recorded as the teacher of a session.
+    // the session tutor is always the class tutor (same rule as update): grading and homework
+    // authority follow this id, so another tutor must not be recorded on someone else's class
     if (tutorId && tutorId !== defaultTutorId) {
-      const tutor = await this.userService.getUserRoleById(tutorId);
-      if (!tutor || (tutor.role !== 'TUTOR' && tutor.role !== 'ADMIN'))
-        throw new NotFoundException(ERROR_MESSAGES.TUTOR_NOT_FOUND);
+      throw new NotFoundException(ERROR_MESSAGES.TUTOR_NOT_FOUND);
     }
 
     return { lessonId: lessonId ?? null, tutorId: tutorId ?? defaultTutorId };
@@ -194,6 +194,11 @@ export class SessionService {
     this.assertSessionTimeRange(data.startAt, data.endAt);
     const classData = await this.assertClassOwner({ userId, role, classId: data.classId });
     await this.assertSessionNumbersFree({ classId: data.classId, numbers: [data.sessionNumber] });
+    await this.fileAccess.assertKeysUsable({
+      userId,
+      role,
+      files: [...(data.theoryUrls ?? []), ...(data.exerciseUrls ?? [])],
+    });
     const refs = await this.resolveSessionRefs({
       defaultTutorId: classData.tutorId,
       lessonId: data.lessonId,
@@ -229,6 +234,14 @@ export class SessionService {
     await this.assertSessionNumbersFree({
       classId: data.classId,
       numbers: data.sessions.map((session) => session.sessionNumber),
+    });
+    await this.fileAccess.assertKeysUsable({
+      userId,
+      role,
+      files: data.sessions.flatMap((session) => [
+        ...(session.theoryUrls ?? []),
+        ...(session.exerciseUrls ?? []),
+      ]),
     });
     // resolve each distinct lesson/tutor once, not once per session
     const refCache = new Map<string, Promise<{ lessonId: string | null; tutorId: string }>>();
@@ -359,8 +372,12 @@ export class SessionService {
     // session tutor, and the homework roster. Completing the session then writes the status and
     // the homework rows in ONE transaction, so a failed assignment leaves the session un-completed
     // and "complete" can be retried (assignment is idempotent).
-    const next = await this.prepareSessionUpdate({
+    await this.fileAccess.assertKeysUsable({
       userId,
+      role,
+      files: [...(data.theoryUrls ?? []), ...(data.exerciseUrls ?? [])],
+    });
+    const next = await this.prepareSessionUpdate({
       id,
       data,
       current,
@@ -515,13 +532,11 @@ export class SessionService {
 
   // reads only: validates every field the update changes and returns the payload to write
   private async prepareSessionUpdate({
-    userId,
     id,
     data,
     current,
     classTutorId,
   }: {
-    userId: string;
     id: string;
     data: UpdateSessionDto;
     current: {
@@ -557,7 +572,7 @@ export class SessionService {
     // re-validate changed FKs exactly as create does (role must be TUTOR/ADMIN)
     if (data.lessonId !== undefined || data.tutorId !== undefined) {
       const refs = await this.resolveSessionRefs({
-        defaultTutorId: current.tutorId ?? userId,
+        defaultTutorId: classTutorId,
         lessonId: data.lessonId !== undefined ? data.lessonId : current.lessonId,
         tutorId: data.tutorId,
       });
@@ -575,7 +590,10 @@ export class SessionService {
     role?: string | null;
     id: string;
   }) {
-    await this.loadOwnedSession({ userId, role, id });
+    const { session } = await this.loadOwnedSession({ userId, role, id });
+    // a finished session carries attendance (cascade-deleted) and graded work; keep the record
+    if (session.status === 'COMPLETED')
+      throw new ConflictException(ERROR_MESSAGES.SESSION_COMPLETED_DELETE_NOT_ALLOWED);
 
     const deleted = await this.repo.del({ id });
     if (!deleted) throw new NotFoundException(ERROR_MESSAGES.SESSION_NOT_FOUND);

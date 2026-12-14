@@ -28,7 +28,11 @@ export function resolveJwtAccessSecret(configService: ConfigService): string {
 
 export function getJwtTokensConfig(configService: ConfigService): JwtTokensConfig {
   const accessSecret = resolveJwtAccessSecret(configService);
-  const refreshSecret = configService.get<string>('JWT_REFRESH_SECRET') ?? accessSecret;
+  // no fallback to the access secret: one leaked secret must not mint both token kinds
+  const refreshSecret = configService.get<string>('JWT_REFRESH_SECRET');
+  if (!refreshSecret) {
+    throw new Error('JWT_REFRESH_SECRET must be set');
+  }
 
   const accessExpiresIn = parsePositiveInt(
     configService.get<string>('JWT_ACCESS_EXPIRES_SECONDS'),

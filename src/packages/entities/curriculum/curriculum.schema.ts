@@ -30,10 +30,12 @@ export const getCurriculumsQuerySchema = z.object({
 });
 
 export const lessonFileSchema = z.object({
-  name: z.string().min(1, 'File name is required'),
-  url: z.string().url('Invalid URL'),
-  key: z.string().min(1, 'File key is required'),
+  name: z.string().min(1, 'File name is required').max(255),
+  url: z.string().url('Invalid URL').max(2048),
+  key: z.string().min(1, 'File key is required').max(512),
 });
+
+const MAX_LESSON_FILES = 50;
 
 export const createChapterSchema = z.object({
   title: z
@@ -58,8 +60,8 @@ export const createLessonSchema = z.object({
   description: z.string().optional(),
   curriculumId: z.string().uuid('Invalid curriculum ID'),
   chapterId: z.string().uuid('Invalid chapter ID').optional().nullable(),
-  theoryUrls: z.array(lessonFileSchema).optional(),
-  exerciseUrls: z.array(lessonFileSchema).optional(),
+  theoryUrls: z.array(lessonFileSchema).max(MAX_LESSON_FILES).optional(),
+  exerciseUrls: z.array(lessonFileSchema).max(MAX_LESSON_FILES).optional(),
   order: z.coerce.number().int().default(0).optional(),
 });
 

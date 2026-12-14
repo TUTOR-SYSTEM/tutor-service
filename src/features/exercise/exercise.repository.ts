@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Exercise, ExerciseStatus, Prisma } from '@prisma/client';
 import { PrismaService, isRecordNotFound } from '../../database/prisma.service';
+import { queryCanAccessFile } from '../../database/file-access.service';
 import type {
   CreateExerciseDto,
   ExerciseDetailDto,
@@ -73,14 +74,7 @@ export class ExerciseRepository {
     return row ? this.map(row) : null;
   }
 
-  /**
-   * Quyền tải file theo key (R2 object key). Trả về true nếu user liên quan tới buổi học / bài tập /
-   * bài giảng có chứa key đó:
-   * - buổi học: gia sư của lớp, học sinh đang học lớp, phụ huynh của học sinh đó;
-   * - bài tập (đề, bài nộp, đáp án): gia sư chấm, học sinh làm bài, phụ huynh của học sinh;
-   * - bài giảng (lesson): mọi TUTOR.
-   * So khớp đúng phần tử JSON: `cột @> [{"key": <key>}]` (containment), không tìm chuỗi con — `position` / LIKE trên text JSON khớp nhầm key ngắn nằm trong key khác.
-   */
+  /** Quyền tải file theo key: xem `queryCanAccessFile` (dùng chung với kiểm tra khi ghi key). */
   async canAccessFile({
     key,
     userId,
@@ -90,52 +84,7 @@ export class ExerciseRepository {
     userId: string;
     role?: string | null;
   }) {
-    if (role === 'ADMIN') return true;
-    const rows = await this.prisma.$queryRaw<{ ok: boolean }[]>`
-      SELECT (
-        EXISTS (
-          SELECT 1 FROM class_sessions s
-          JOIN classes c ON c.id = s.class_id
-          WHERE (s.theory_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
-              OR s.exercise_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text)))
-            AND (
-              c.tutor_id = ${userId}::uuid
-              OR EXISTS (
-                SELECT 1 FROM class_students cs
-                JOIN users st ON st.id = cs.student_id
-                WHERE cs.class_id = c.id
-                  AND (cs.student_id = ${userId}::uuid OR st.parent_id = ${userId}::uuid)
-              )
-            )
-        )
-        OR EXISTS (
-          SELECT 1 FROM exercises e
-          JOIN users st ON st.id = e.student_id
-          WHERE (e.issue_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
-              OR e.exercise_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text)))
-            AND (e.tutor_id = ${userId}::uuid OR e.student_id = ${userId}::uuid OR st.parent_id = ${userId}::uuid)
-        )
-        -- đáp án: gia sư luôn xem; học sinh/phụ huynh chỉ xem sau khi bài đã được chấm
-        OR EXISTS (
-          SELECT 1 FROM exercises e
-          JOIN users st ON st.id = e.student_id
-          WHERE e.answer_key_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
-            AND (
-              e.tutor_id = ${userId}::uuid
-              OR (e.status = 'GRADED' AND (e.student_id = ${userId}::uuid OR st.parent_id = ${userId}::uuid))
-            )
-        )
-        OR (
-          ${role ?? ''} = 'TUTOR'
-          AND EXISTS (
-            SELECT 1 FROM lessons l
-            WHERE l.theory_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
-               OR l.exercise_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
-          )
-        )
-      ) AS ok
-    `;
-    return rows[0]?.ok === true;
+    return queryCanAccessFile(this.prisma, { key, userId, role });
   }
 
   /** True when `tutorId` teaches (owns) at least one class the student is enrolled in. */

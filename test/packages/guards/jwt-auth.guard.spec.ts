@@ -100,6 +100,14 @@ describe('JwtAuthGuard (session + active-user checks)', () => {
     expect(rmq.send).not.toHaveBeenCalled();
   });
 
+  it('rejects a token whose role is not a known role instead of treating it as STUDENT', async () => {
+    jwt.verify.mockReturnValue(accessClaims({ role: 'SUPERUSER' }));
+    const { context } = contextFor('Bearer t');
+
+    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+    expect(rmq.send).not.toHaveBeenCalled();
+  });
+
   it('accepts a live session and exposes sid on request.user', async () => {
     const { context, request } = contextFor('Bearer t');
 
