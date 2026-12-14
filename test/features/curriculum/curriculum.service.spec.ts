@@ -133,11 +133,36 @@ describe('CurriculumService', () => {
 
   describe('getCurriculumByIdService', () => {
     it('returns the curriculum with details', async () => {
-      repo.findByIdWithDetails.mockResolvedValue({ id: CURRICULUM_ID, chapters: [] });
+      repo.findByIdWithDetails.mockResolvedValue({ id: CURRICULUM_ID, chapters: [], lessons: [] });
 
       await expect(
         service.getCurriculumByIdService({ userId: USER_ID, id: CURRICULUM_ID }),
-      ).resolves.toEqual({ id: CURRICULUM_ID, chapters: [] });
+      ).resolves.toEqual({ id: CURRICULUM_ID, chapters: [], lessons: [] });
+    });
+
+    it('hides lesson exercise files from a student but not from a tutor', async () => {
+      const lesson = { id: 'l1', theoryUrls: [{ key: 't' }], exerciseUrls: [{ key: 'e' }] };
+      repo.findByIdWithDetails.mockResolvedValue({
+        id: CURRICULUM_ID,
+        chapters: [{ id: 'c1', lessons: [lesson] }],
+        lessons: [lesson],
+      });
+
+      const asStudent = await service.getCurriculumByIdService({
+        userId: USER_ID,
+        role: 'STUDENT',
+        id: CURRICULUM_ID,
+      });
+      expect(asStudent.chapters[0].lessons[0].exerciseUrls).toEqual([]);
+      expect(asStudent.lessons[0].exerciseUrls).toEqual([]);
+      expect(asStudent.lessons[0].theoryUrls).toEqual([{ key: 't' }]);
+
+      const asTutor = await service.getCurriculumByIdService({
+        userId: USER_ID,
+        role: 'TUTOR',
+        id: CURRICULUM_ID,
+      });
+      expect(asTutor.lessons[0].exerciseUrls).toEqual([{ key: 'e' }]);
     });
 
     it('rejects a non-UUID curriculum id', async () => {
