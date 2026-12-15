@@ -27,6 +27,18 @@ import { sealRpcIdentity } from '@packages/helpers/rpc-identity.helper';
 import { requiresRpcSignature } from '@packages/helpers/redis-keys.policy';
 import { signRpcMessage } from '@packages/helpers/rpc-signature.helper';
 
+let lastSignatureTs = 0;
+
+/**
+ * Timestamp for a signature or an identity seal: the wall clock, but never the same value twice in
+ * this process. third-service honours each signature once (replay guard), and two identical messages
+ * signed in the same millisecond would carry the same signature, so the second would be refused.
+ */
+export function nextSignatureTs(now: number = Date.now()): number {
+  lastSignatureTs = now > lastSignatureTs ? now : lastSignatureTs + 1;
+  return lastSignatureTs;
+}
+
 /**
  * Seals a user/role-bearing message for every non-user queue (see rpc-identity.helper.ts). The
  * user-service keeps its own actor signature, so it is skipped here.
@@ -37,7 +49,7 @@ function sealForTarget<T>(message: T, pattern: string): T {
   if (!secret) {
     throw new Error('RPC_ACTOR_SECRET must be set to forward a user identity to tutor/third');
   }
-  return sealRpcIdentity(message, pattern, secret);
+  return sealRpcIdentity(message, pattern, secret, nextSignatureTs());
 }
 
 /**
@@ -51,7 +63,7 @@ function withRpcSignature<T>(message: T, pattern: string): T {
   if (!secret) {
     throw new Error(`RPC_ACTOR_SECRET must be set to sign ${pattern}`);
   }
-  return signRpcMessage(message as object, pattern, secret) as unknown as T;
+  return signRpcMessage(message as object, pattern, secret, nextSignatureTs()) as unknown as T;
 }
 
 /** Identity seal, then rpcSig over the sealed message (same order as user-service). */
