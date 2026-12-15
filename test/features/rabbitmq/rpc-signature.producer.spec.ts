@@ -85,6 +85,20 @@ describe('RmqProducer rpcSig signing (third-service replay guard)', () => {
     expect(second.identityBind).not.toBe(first.identityBind);
   });
 
+  it('gives two identical messages sent in the same millisecond different signatures', async () => {
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(1_900_000_000_000);
+    try {
+      await producer.send('email.send', { to: 'a@b.test' });
+      await producer.send('email.send', { to: 'a@b.test' });
+    } finally {
+      spy.mockRestore();
+    }
+    const first = dataOf(third.send.mock.calls[0]);
+    const second = dataOf(third.send.mock.calls[1]);
+    expect(second.rpcSig).not.toBe(first.rpcSig);
+    expect(second.rpcSigTs).toBeGreaterThan(first.rpcSigTs as number);
+  });
+
   it('refuses to send a signed message without RPC_ACTOR_SECRET', async () => {
     delete process.env.RPC_ACTOR_SECRET;
     await expect(producer.send('email.send', {})).rejects.toThrow('RPC_ACTOR_SECRET must be set');
