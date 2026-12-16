@@ -24,6 +24,20 @@ import {
   USER_SERVICE,
 } from './rmq.constants';
 import { sealRpcIdentity } from '@packages/helpers/rpc-identity.helper';
+import { requiresRpcSignature } from '@packages/helpers/redis-keys.policy';
+import { signRpcMessage } from '@packages/helpers/rpc-signature.helper';
+
+let lastSignatureTs = 0;
+
+/**
+ * Timestamp for a signature or an identity seal: the wall clock, but never the same value twice in
+ * this process. third-service honours each signature once (replay guard), and two identical messages
+ * signed in the same millisecond would carry the same signature, so the second would be refused.
+ */
+export function nextSignatureTs(now: number = Date.now()): number {
+  lastSignatureTs = now > lastSignatureTs ? now : lastSignatureTs + 1;
+  return lastSignatureTs;
+}
 
 /**
  * Seals a user/role-bearing message for every non-user queue (see rpc-identity.helper.ts). The
@@ -35,7 +49,26 @@ function sealForTarget<T>(message: T, pattern: string): T {
   if (!secret) {
     throw new Error('RPC_ACTOR_SECRET must be set to forward a user identity to tutor/third');
   }
-  return sealRpcIdentity(message, pattern, secret);
+  return sealRpcIdentity(message, pattern, secret, nextSignatureTs());
+}
+
+/**
+ * Signs a message whose pattern third-service verifies with rpcSig: `email.*` always, `redis.*` on
+ * a sensitive key family (the shared `rpc-actor-replay:` counter is one). Without it third answers
+ * 403 and every sealed call into this service is refused. Other messages pass through unchanged.
+ */
+function withRpcSignature<T>(message: T, pattern: string): T {
+  if (!requiresRpcSignature(pattern, message)) return message;
+  const secret = process.env.RPC_ACTOR_SECRET?.trim();
+  if (!secret) {
+    throw new Error(`RPC_ACTOR_SECRET must be set to sign ${pattern}`);
+  }
+  return signRpcMessage(message as object, pattern, secret, nextSignatureTs()) as unknown as T;
+}
+
+/** Identity seal, then rpcSig over the sealed message (same order as user-service). */
+function sealAndSign<T>(message: T, pattern: string): T {
+  return withRpcSignature(sealForTarget(message, pattern), pattern);
 }
 
 const SERVICE_NAME = 'tutor-service';
@@ -107,7 +140,7 @@ export class RmqProducer implements OnModuleDestroy {
 
   emit<TResult = unknown, TInput = unknown>(pattern: string, message: TInput): Promise<TResult> {
     const client = this.clients[resolveRmqTarget(pattern)];
-    const { record, headers } = withTraceHeaders(sealForTarget(message, pattern));
+    const { record, headers } = withTraceHeaders(sealAndSign(message, pattern));
     this.logger.log(
       `[EMIT] ${pattern} correlationId=${headers[CORRELATION_ID_HEADER]} traceId=${headers[TRACE_ID_HEADER]}`,
     );
@@ -127,12 +160,20 @@ export class RmqProducer implements OnModuleDestroy {
     maxRetries: number = 2,
   ): Promise<TResponse> {
     const client = this.clients[resolveRmqTarget(pattern)];
-    const { record, headers } = withTraceHeaders(sealForTarget(message, pattern));
+    // First seal outside the loop, so a missing RPC_ACTOR_SECRET fails at once instead of retrying.
+    const { record: firstRecord, headers } = withTraceHeaders(sealAndSign(message, pattern));
     const correlationId = headers[CORRELATION_ID_HEADER];
     const traceId = headers[TRACE_ID_HEADER];
     const finalTimeoutMs = timeoutMs ?? 10000;
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
+      // third-service honours each rpcSig / identity seal once (replay guard), so a retry that
+      // reused the first attempt's seal would get 403. Re-seal every retry; the backoff below
+      // guarantees a new timestamp. Same trace headers, so it stays one logical call.
+      const record =
+        attempt === 1
+          ? firstRecord
+          : new RmqRecord<TRequest>(sealAndSign(message, pattern), { headers });
       try {
         return await firstValueFrom(
           client
