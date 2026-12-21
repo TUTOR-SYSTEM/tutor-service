@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/commo
 import { Prisma } from '@prisma/client';
 import { PrismaService, uuidList } from '../../database/prisma.service';
 import { ERROR_MESSAGES } from 'src/data/constants';
-import { canActOnOwned } from '@packages/helpers/actor.helper';
+import { canActOnOwned, isAdminRole } from '@packages/helpers/actor.helper';
 
 type UserRole = 'STUDENT' | 'ADMIN' | 'TUTOR' | 'PARENT';
 
@@ -142,6 +142,14 @@ export class ConversationService {
       throw new NotFoundException('Current user not found');
     }
 
+    // S15: a tutor may not open a direct chat with an admin or another tutor (spam/phishing vector).
+    if (
+      currentUser.role === 'TUTOR' &&
+      (targetUser.role === 'ADMIN' || targetUser.role === 'TUTOR')
+    ) {
+      throw new ForbiddenException('Tutor cannot start a direct chat with admins or other tutors');
+    }
+
     await this.validateChatPermission(
       currentUser.role ?? 'STUDENT',
       targetUser.role ?? 'STUDENT',
@@ -250,10 +258,13 @@ export class ConversationService {
 
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
-      select: { type: true },
+      select: { type: true, classId: true },
     });
     if (conversation?.type === 'DIRECT') {
       throw new ForbiddenException(ERROR_MESSAGES.CHAT_DIRECT_NO_ADD_PARTICIPANT);
+    }
+    if (conversation?.type === 'CLASS' && conversation.classId) {
+      await this.assertClassChatMembership(conversation.classId, userId, newUserId);
     }
     // the new member must be someone the caller may chat with (same policy as DM / group create)
     await this.assertCanChatWithAll(userId, [newUserId]);
@@ -272,6 +283,29 @@ export class ConversationService {
     });
 
     return { message: 'Participant added successfully' };
+  }
+
+  /**
+   * S14: a class chat is closed. Only the class's tutor or an ADMIN may add members, and the new member
+   * must be that class's tutor or a student enrolled in that class. Other members cannot widen it.
+   */
+  private async assertClassChatMembership(classId: string, actorId: string, newUserId: string) {
+    const [classData, actor] = await Promise.all([
+      this.prisma.class.findUnique({ where: { id: classId }, select: { tutorId: true } }),
+      this.prisma.user.findUnique({ where: { id: actorId }, select: { role: true } }),
+    ]);
+    if (!classData) throw new NotFoundException('Class not found');
+    if (!isAdminRole(actor?.role) && classData.tutorId !== actorId) {
+      throw new ForbiddenException(ERROR_MESSAGES.CHAT_CLASS_MEMBER_NOT_ALLOWED);
+    }
+    if (newUserId === classData.tutorId) return;
+    const enrolled = await this.prisma.classStudent.findUnique({
+      where: { classId_studentId: { classId, studentId: newUserId } },
+      select: { classId: true },
+    });
+    if (!enrolled) {
+      throw new ForbiddenException(ERROR_MESSAGES.CHAT_CLASS_MEMBER_NOT_ALLOWED);
+    }
   }
 
   async markAsRead(conversationId: string, userId: string) {
@@ -482,21 +516,29 @@ export class ConversationService {
         });
         const studentIdList = studentRows.map((s) => s.studentId);
 
+        // S15: admins are not listed for tutors (they cannot start a DM with them either).
         if (studentIdList.length > 0) {
-          const [parents, students, admins] = await Promise.all([
-            this.findChatableUsers({ parentId: { in: studentIdList } }),
+          // B5: the parents are the students' `parentId` (not users whose parentId is a student).
+          const parentRows = await this.prisma.user.findMany({
+            where: { id: { in: studentIdList }, parentId: { not: null } },
+            select: { parentId: true },
+          });
+          const parentIdList = [...new Set(parentRows.map((r) => r.parentId as string))];
+          const [parents, students] = await Promise.all([
+            parentIdList.length > 0
+              ? this.findChatableUsers({ id: { in: parentIdList } })
+              : Promise.resolve([] as UserRow[]),
             this.findChatableUsers({ id: { in: studentIdList } }),
-            this.admins(),
           ]);
 
           const seen = new Set<string>();
-          chatableUsers = [...students, ...parents, ...admins].filter((u) => {
+          chatableUsers = [...students, ...parents].filter((u) => {
             if (seen.has(u.id)) return false;
             seen.add(u.id);
             return true;
           });
         } else {
-          chatableUsers = await this.admins(userId);
+          chatableUsers = [];
         }
         break;
       }

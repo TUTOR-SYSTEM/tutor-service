@@ -23,7 +23,7 @@ describe('RmqProducer rpcSig signing (third-service replay guard)', () => {
   beforeEach(() => {
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    process.env.RPC_ACTOR_SECRET = SECRET;
+    process.env.RPC_KEY_TUTOR_THIRD = SECRET;
     user = makeClient();
     tutor = makeClient();
     third = makeClient();
@@ -31,6 +31,7 @@ describe('RmqProducer rpcSig signing (third-service replay guard)', () => {
   });
 
   afterEach(() => {
+    delete process.env.RPC_KEY_TUTOR_THIRD;
     delete process.env.RPC_ACTOR_SECRET;
     jest.restoreAllMocks();
   });
@@ -99,9 +100,12 @@ describe('RmqProducer rpcSig signing (third-service replay guard)', () => {
     expect(second.rpcSigTs).toBeGreaterThan(first.rpcSigTs as number);
   });
 
-  it('refuses to send a signed message without RPC_ACTOR_SECRET', async () => {
+  it('refuses to send a signed message without a key for third', async () => {
+    delete process.env.RPC_KEY_TUTOR_THIRD;
     delete process.env.RPC_ACTOR_SECRET;
-    await expect(producer.send('email.send', {})).rejects.toThrow('RPC_ACTOR_SECRET must be set');
+    await expect(producer.send('email.send', {})).rejects.toThrow(
+      'RPC_KEY_TUTOR_THIRD must be set',
+    );
     expect(third.send).not.toHaveBeenCalled();
   });
 });

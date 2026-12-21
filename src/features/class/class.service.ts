@@ -67,8 +67,9 @@ export class ClassService {
       if (!row) throw new BadRequestException(`${ERROR_MESSAGES.STUDENT_NOT_FOUND}: ${id}`);
       if (row.role !== 'STUDENT')
         throw new BadRequestException(`${ERROR_MESSAGES.USER_NOT_A_STUDENT}: ${id}`);
-      // Tutor chỉ thêm học sinh mình quản lý, hoặc học sinh chưa có gia sư (sẽ được gán cho mình).
-      if (actor.role === 'TUTOR' && row.tutorId && row.tutorId !== actor.userId)
+      // S16: a tutor only adds students already managed by them. An unassigned student (e.g. a
+      // self-registered account) is never claimed by a tutor; an ADMIN assigns it first.
+      if (actor.role === 'TUTOR' && row.tutorId !== actor.userId)
         throw new NotFoundException(`${ERROR_MESSAGES.STUDENT_NOT_FOUND}: ${id}`);
     }
   }

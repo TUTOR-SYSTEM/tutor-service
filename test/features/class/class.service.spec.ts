@@ -486,10 +486,12 @@ describe('ClassService', () => {
       expect(repo.updateWithRoster).not.toHaveBeenCalled();
     });
 
-    it('lets a tutor enroll a student who has no tutor yet (they become the class tutor)', async () => {
+    it('lets a tutor enroll a student they already manage', async () => {
       repo.getClassByField.mockResolvedValue(existing);
       repo.updateWithRoster.mockResolvedValue({ ...existing });
-      user.getUserRolesByIds.mockResolvedValue([{ id: STUDENT_A, role: 'STUDENT', tutorId: null }]);
+      user.getUserRolesByIds.mockResolvedValue([
+        { id: STUDENT_A, role: 'STUDENT', tutorId: TUTOR_ID },
+      ]);
 
       await expect(
         service.updateClassService({
@@ -499,6 +501,21 @@ describe('ClassService', () => {
           data: { studentIds: [STUDENT_A] },
         }),
       ).resolves.toBeDefined();
+    });
+
+    it('never lets a tutor claim a student who has no tutor yet (S16)', async () => {
+      repo.getClassByField.mockResolvedValue(existing);
+      user.getUserRolesByIds.mockResolvedValue([{ id: STUDENT_A, role: 'STUDENT', tutorId: null }]);
+
+      await expect(
+        service.updateClassService({
+          userId: TUTOR_ID,
+          role: 'TUTOR',
+          id: CLASS_ID,
+          data: { studentIds: [STUDENT_A] },
+        }),
+      ).rejects.toThrow(NotFoundException);
+      expect(userLink.linkStudentsToTutor).not.toHaveBeenCalled();
     });
 
     it('refuses an unknown student id', async () => {
