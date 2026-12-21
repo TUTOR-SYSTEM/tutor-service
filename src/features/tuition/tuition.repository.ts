@@ -22,10 +22,19 @@ type TuitionWithRelations = Prisma.TuitionGetPayload<{ include: typeof TUITION_I
 export class TuitionRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** A user may read a tuition if they are its student or the tutor of its class; admins read all. */
+  /**
+   * A user may read a tuition if they are its student, the tutor of its class, or the parent of its
+   * student (B1); admins read all.
+   */
   private canRead(userId: string, role?: string | null): Prisma.TuitionWhereInput {
     if (isAdminRole(role)) return {};
-    return { OR: [{ studentId: userId }, { class: { tutorId: userId } }] };
+    return {
+      OR: [
+        { studentId: userId },
+        { class: { tutorId: userId } },
+        { student: { parentId: userId } },
+      ],
+    };
   }
 
   private serialize({ class: cls, student, ...tuition }: TuitionWithRelations) {

@@ -10,7 +10,9 @@ const TUITION_ID = '44444444-4444-4444-8444-444444444444';
 const notFound = () =>
   new Prisma.PrismaClientKnownRequestError('not found', { code: 'P2025', clientVersion: 'test' });
 
-const READ_ACCESS = { OR: [{ studentId: USER_ID }, { class: { tutorId: USER_ID } }] };
+const READ_ACCESS = {
+  OR: [{ studentId: USER_ID }, { class: { tutorId: USER_ID } }, { student: { parentId: USER_ID } }],
+};
 
 const row = (overrides: Record<string, unknown> = {}) => ({
   id: TUITION_ID,

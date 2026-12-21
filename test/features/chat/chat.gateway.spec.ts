@@ -118,6 +118,17 @@ describe('ChatGateway', () => {
     jest.restoreAllMocks();
   });
 
+  describe('token algorithm (S7)', () => {
+    it('verifies the access token pinned to HS256, like gateway and user', async () => {
+      await connect(makeSocket('s-alg'));
+      const jwtService = (gateway as unknown as { jwtService: JwtService }).jwtService;
+      expect(jwtService.verify).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ algorithms: ['HS256'] }),
+      );
+    });
+  });
+
   describe('presence with several sockets per user (TS-14)', () => {
     it('stays online until the last socket of the user disconnects', async () => {
       prisma.conversationParticipant.findMany.mockResolvedValue([{ userId: OTHER_ID }]);

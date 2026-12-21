@@ -36,7 +36,7 @@ function sharedCounter() {
 }
 
 describe('RpcIdentityInterceptor', () => {
-  const interceptor = new RpcIdentityInterceptor(SECRET, new RpcReplayGuard(sharedCounter()));
+  const interceptor = new RpcIdentityInterceptor([SECRET], new RpcReplayGuard(sharedCounter()));
 
   it('passes a sealed message and strips the seal before the handler', async () => {
     const sealed = sealRpcIdentity({ userId: 'u1', role: 'TUTOR' }, 'class.getAll', SECRET);
@@ -65,7 +65,7 @@ describe('RpcIdentityInterceptor', () => {
 
 describe('RpcIdentityInterceptor replay guard (TS-01)', () => {
   it('rejects the same sealed envelope delivered a second time', async () => {
-    const interceptor = new RpcIdentityInterceptor(SECRET, new RpcReplayGuard(sharedCounter()));
+    const interceptor = new RpcIdentityInterceptor([SECRET], new RpcReplayGuard(sharedCounter()));
     const sealed = sealRpcIdentity({ userId: 'u1', role: 'TUTOR' }, 'class.delete', SECRET);
     await lastValueFrom(interceptor.intercept(rpcContext('class.delete', { ...sealed }), next({})));
     await expect(
@@ -75,8 +75,8 @@ describe('RpcIdentityInterceptor replay guard (TS-01)', () => {
 
   it('shares the counter across instances: a replay on a second replica is refused', async () => {
     const counter = sharedCounter();
-    const replicaA = new RpcIdentityInterceptor(SECRET, new RpcReplayGuard(counter));
-    const replicaB = new RpcIdentityInterceptor(SECRET, new RpcReplayGuard(counter));
+    const replicaA = new RpcIdentityInterceptor([SECRET], new RpcReplayGuard(counter));
+    const replicaB = new RpcIdentityInterceptor([SECRET], new RpcReplayGuard(counter));
     const sealed = sealRpcIdentity({ userId: 'u1', role: 'TUTOR' }, 'class.delete', SECRET);
     await lastValueFrom(replicaA.intercept(rpcContext('class.delete', { ...sealed }), next({})));
     await expect(
@@ -86,7 +86,7 @@ describe('RpcIdentityInterceptor replay guard (TS-01)', () => {
 
   it('counts the replay under a key family third-service accepts for redis.incr', async () => {
     const claim = sharedCounter();
-    const interceptor = new RpcIdentityInterceptor(SECRET, new RpcReplayGuard(claim));
+    const interceptor = new RpcIdentityInterceptor([SECRET], new RpcReplayGuard(claim));
     const sealed = sealRpcIdentity({ userId: 'u1', role: 'TUTOR' }, 'class.delete', SECRET);
     await lastValueFrom(interceptor.intercept(rpcContext('class.delete', { ...sealed }), next({})));
     expect(claim.mock.calls[0][0]).toMatch(/^rpc-actor-replay:/);

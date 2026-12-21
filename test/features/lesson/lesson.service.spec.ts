@@ -191,9 +191,11 @@ describe('LessonService', () => {
     it('returns the lesson for a valid id', async () => {
       repo.findById.mockResolvedValue({ id: LESSON_ID });
 
-      await expect(service.getLessonByIdService({ id: LESSON_ID })).resolves.toEqual({
-        id: LESSON_ID,
-      });
+      await expect(service.getLessonByIdService({ id: LESSON_ID, role: 'TUTOR' })).resolves.toEqual(
+        {
+          id: LESSON_ID,
+        },
+      );
     });
 
     it('throws NotFound (never null + 200) when the lesson is absent', async () => {

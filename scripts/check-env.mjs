@@ -8,7 +8,7 @@
  * Cách dùng:
  *   node scripts/check-env.mjs                      # kiểm tra ./docker.env (file env của compose)
  *   node scripts/check-env.mjs .env                 # kiểm tra file khác
- *   node scripts/check-env.mjs --env-file docker.env
+ *   node scripts/check-env.mjs docker.env   (dùng tham số vị trí: Node tự bắt cờ --env-file)
  *
  * Nội dung kiểm tra (bám sát các điểm thực sự gây lỗi trong repo):
  *   - Nội suy của docker-compose.yml: POSTGRES_DB/USER/PASSWORD, REDIS_PASSWORD,
@@ -117,7 +117,7 @@ function main() {
     process.stderr.write(
       `\n✖ Không tìm thấy file env: ${displayPath}\n` +
         '  Tạo file từ template rồi điền giá trị thật:\n' +
-        '    cp .env.compose.example .env\n',
+        '    cp docker.env.example docker.env\n',
     );
     return 1;
   }

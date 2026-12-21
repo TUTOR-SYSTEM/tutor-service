@@ -127,7 +127,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const accessSecret = resolveJwtAccessSecret(this.configService);
 
-      const decoded = this.jwtService.verify(token, { secret: accessSecret });
+      const decoded = this.jwtService.verify(token, {
+        secret: accessSecret,
+        algorithms: ['HS256'],
+      });
 
       if (!decoded || decoded.typ !== 'access') {
         client.disconnect();

@@ -19,13 +19,12 @@ import {
 import { RmqProducer } from './features/rabbitmq/rmq.producer';
 import { resolveCorsOrigins } from '@packages/helpers/cors.helper';
 import { isSwaggerEnabled } from '@packages/helpers/swagger.helper';
+import { assertRpcKeys } from '@packages/helpers/rpc-keys.helper';
 
 async function bootstrap() {
-  // tutor-service seals/verifies user identity on RPC: the secret is shared with gateway and required.
-  const rpcActorSecret = process.env.RPC_ACTOR_SECRET?.trim();
-  if (!rpcActorSecret) {
-    throw new Error('RPC_ACTOR_SECRET must be set (shared with gateway)');
-  }
+  // tutor-service verifies the identity gateway seals (RPC_KEY_GATEWAY_TUTOR) and seals/signs for
+  // user and third with its own pair keys. Boot fails when no valid key is configured (F-27).
+  const rpcKeys = assertRpcKeys('tutor');
   const app = await NestFactory.create(AppModule, {
     logger: ['error', 'warn', 'log', 'debug', 'verbose'],
   });
@@ -73,7 +72,7 @@ async function bootstrap() {
     return count === 1;
   };
   rmqMicroservice.useGlobalInterceptors(
-    new RpcIdentityInterceptor(rpcActorSecret, new RpcReplayGuard(replayClaim)),
+    new RpcIdentityInterceptor(rpcKeys, new RpcReplayGuard(replayClaim)),
     new TraceContextInterceptor(),
   );
 

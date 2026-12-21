@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { RmqProducer } from '../rabbitmq/rmq.producer';
 import { signUserActorMessage } from '@packages/helpers/user-actor.helper';
+import { rpcSecretFor } from '@packages/helpers/rpc-keys.helper';
 
 export type LinkActor = { id: string; role?: string | null };
 
@@ -22,8 +23,7 @@ export class UserLinkClient {
   }
 
   private send<TResponse>(pattern: string, actor: LinkActor, payload: object) {
-    const secret = process.env.RPC_ACTOR_SECRET?.trim();
-    if (!secret) throw new Error('RPC_ACTOR_SECRET must be set to act for a user in user-service');
+    const secret = rpcSecretFor('tutor', 'user');
     const message = signUserActorMessage(
       payload,
       pattern,

@@ -331,8 +331,6 @@ describe('ConversationService', () => {
       it.each([
         ['ADMIN', 'STUDENT', {}],
         ['ADMIN', 'PARENT', {}],
-        ['TUTOR', 'ADMIN', {}],
-        ['TUTOR', 'TUTOR', {}],
         ['TUTOR', 'STUDENT', { tutorStudent: true }],
         ['TUTOR', 'PARENT', { tutorStudent: true }],
         ['STUDENT', 'TUTOR', { tutorStudent: true }],
@@ -347,6 +345,8 @@ describe('ConversationService', () => {
         ['STUDENT', 'TUTOR', 'Student can only chat with their tutors'],
         ['STUDENT', 'STUDENT', 'Students can only chat with classmates'],
         ['PARENT', 'TUTOR', 'Parent can only chat with tutors of their children'],
+        ['TUTOR', 'ADMIN', 'Tutor cannot start a direct chat with admins or other tutors'],
+        ['TUTOR', 'TUTOR', 'Tutor cannot start a direct chat with admins or other tutors'],
         ['STUDENT', 'ADMIN', 'You do not have permission to chat with this user'],
         ['PARENT', 'STUDENT', 'You do not have permission to chat with this user'],
       ])('rejects %s -> %s without the required access', async (current, target, message) => {
@@ -645,6 +645,54 @@ describe('ConversationService', () => {
       expect(prisma.conversationParticipant.create).not.toHaveBeenCalled();
     });
 
+    describe('class chat (S14)', () => {
+      beforeEach(() => {
+        prisma.conversation.findUnique.mockResolvedValue({
+          id: CONV_ID,
+          type: 'CLASS',
+          classId: CLASS_ID,
+        });
+        prisma.conversationParticipant.findUnique.mockResolvedValue({ id: 'caller' });
+      });
+
+      it('refuses a student member who tries to add someone to the class chat', async () => {
+        prisma.class.findUnique.mockResolvedValue({ tutorId: OTHER_ID });
+        prisma.user.findUnique.mockResolvedValue({ role: 'STUDENT' });
+
+        await expect(service.addParticipant(CONV_ID, USER_ID, THIRD_ID)).rejects.toThrow(
+          new ForbiddenException(ERROR_MESSAGES.CHAT_CLASS_MEMBER_NOT_ALLOWED),
+        );
+        expect(prisma.conversationParticipant.create).not.toHaveBeenCalled();
+      });
+
+      it('refuses a non-member of the class even when the class tutor adds them', async () => {
+        prisma.class.findUnique.mockResolvedValue({ tutorId: USER_ID });
+        prisma.user.findUnique.mockResolvedValue({ role: 'TUTOR' });
+        prisma.classStudent.findUnique.mockResolvedValue(null);
+
+        await expect(service.addParticipant(CONV_ID, USER_ID, THIRD_ID)).rejects.toThrow(
+          new ForbiddenException(ERROR_MESSAGES.CHAT_CLASS_MEMBER_NOT_ALLOWED),
+        );
+        expect(prisma.conversationParticipant.create).not.toHaveBeenCalled();
+      });
+
+      it('lets an admin add an enrolled student to the class chat', async () => {
+        prisma.class.findUnique.mockResolvedValue({ tutorId: OTHER_ID });
+        prisma.user.findUnique.mockResolvedValue({ role: 'ADMIN' });
+        prisma.classStudent.findUnique.mockResolvedValue({ classId: CLASS_ID });
+        prisma.conversationParticipant.findUnique
+          .mockResolvedValueOnce({ id: 'caller' })
+          .mockResolvedValueOnce(null);
+
+        await expect(service.addParticipant(CONV_ID, USER_ID, THIRD_ID)).resolves.toEqual({
+          message: 'Participant added successfully',
+        });
+        expect(prisma.conversationParticipant.create).toHaveBeenCalledWith({
+          data: { conversationId: CONV_ID, userId: THIRD_ID },
+        });
+      });
+    });
+
     it('refuses to add a user the caller may not chat with (no insert)', async () => {
       prisma.user.findMany.mockResolvedValue([
         { id: USER_ID, role: 'PARENT' },
@@ -748,36 +796,32 @@ describe('ConversationService', () => {
       expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
     });
 
-    it('lists students, parents and admins for a TUTOR, deduplicated', async () => {
+    it('lists students and parents for a TUTOR, deduplicated, without admins (S15)', async () => {
       caller('TUTOR');
       prisma.classStudent.findMany.mockResolvedValue([{ studentId: OTHER_ID }]);
       lists((where) => {
-        if ('parentId' in where) return [person(THIRD_ID, 'PARENT')];
-        if ('id' in where) return [person(OTHER_ID)];
-        return [
-          person(THIRD_ID, 'PARENT'),
-          person('88888888-8888-4888-8888-888888888888', 'ADMIN'),
-        ];
+        // B5: the student rows carry the parent id (student.parentId), then parents are loaded by id
+        if ('parentId' in where) return [{ parentId: THIRD_ID }];
+        const ids = (where.id as { in: string[] }).in;
+        if (ids.includes(THIRD_ID)) return [person(THIRD_ID, 'PARENT')];
+        if (ids.includes(OTHER_ID)) return [person(OTHER_ID)];
+        return [person('88888888-8888-4888-8888-888888888888', 'ADMIN')];
       });
 
       const result = await service.getChatableUsers(USER_ID);
 
-      expect(result.map((u) => u.id)).toEqual([
-        OTHER_ID,
-        THIRD_ID,
-        '88888888-8888-4888-8888-888888888888',
-      ]);
+      expect(result.map((u) => u.id)).toEqual([OTHER_ID, THIRD_ID]);
     });
 
-    it('lists only other admins for a TUTOR with no students', async () => {
+    it('lists nobody for a TUTOR with no students (admins are not listed, S15)', async () => {
       caller('TUTOR');
       prisma.classStudent.findMany.mockResolvedValue([]);
       prisma.user.findMany.mockResolvedValue([person(OTHER_ID, 'ADMIN')]);
 
       const result = await service.getChatableUsers(USER_ID);
 
-      expect(result.map((u) => u.id)).toEqual([OTHER_ID]);
-      expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect(result).toEqual([]);
+      expect(prisma.user.findMany).not.toHaveBeenCalledWith(
         expect.objectContaining({ where: { role: 'ADMIN', id: { not: USER_ID } } }),
       );
     });
