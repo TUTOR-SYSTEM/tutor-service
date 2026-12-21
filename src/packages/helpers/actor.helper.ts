@@ -24,13 +24,13 @@ export function isStaffRole(role: string | null | undefined): boolean {
 
 /**
  * Students and parents see a lesson's exercise files only through the class/session views, which
- * unlock them once the session is COMPLETED. Catalog reads blank them for a known non-staff role.
- * An unknown role (caller sent no actor) is left as is so existing gateway calls keep working.
+ * unlock them once the session is COMPLETED. Catalog reads blank them for every role that is not
+ * staff, including a missing role (S10: fail closed, the same as canActOnOwned).
  */
 export function hideLessonExercisesFor<T extends { exerciseUrls?: unknown }>(
   lesson: T,
   role: string | null | undefined,
 ): T {
-  if (!role || isStaffRole(role)) return lesson;
+  if (isStaffRole(role)) return lesson;
   return { ...lesson, exerciseUrls: [] };
 }

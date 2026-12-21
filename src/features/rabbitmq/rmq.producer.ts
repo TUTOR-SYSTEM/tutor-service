@@ -24,6 +24,7 @@ import {
   USER_SERVICE,
 } from './rmq.constants';
 import { sealRpcIdentity } from '@packages/helpers/rpc-identity.helper';
+import { rpcSecretFor, type RpcService } from '@packages/helpers/rpc-keys.helper';
 import { requiresRpcSignature } from '@packages/helpers/redis-keys.policy';
 import { signRpcMessage } from '@packages/helpers/rpc-signature.helper';
 
@@ -45,11 +46,16 @@ export function nextSignatureTs(now: number = Date.now()): number {
  */
 function sealForTarget<T>(message: T, pattern: string): T {
   if (resolveRmqTarget(pattern) === USER_SERVICE) return message;
-  const secret = process.env.RPC_ACTOR_SECRET?.trim();
-  if (!secret) {
-    throw new Error('RPC_ACTOR_SECRET must be set to forward a user identity to tutor/third');
-  }
+  const secret = rpcSecretFor('tutor', peerOf(pattern));
   return sealRpcIdentity(message, pattern, secret, nextSignatureTs());
+}
+
+/** The service a pattern is routed to, named as in the per-pair RPC keys (rpc-keys.helper.ts). */
+function peerOf(pattern: string): RpcService {
+  const target = resolveRmqTarget(pattern);
+  if (target === USER_SERVICE) return 'user';
+  if (target === THIRD_SERVICE) return 'third';
+  throw new Error(`no RPC key between tutor and ${target} (pattern ${pattern})`);
 }
 
 /**
@@ -59,10 +65,7 @@ function sealForTarget<T>(message: T, pattern: string): T {
  */
 function withRpcSignature<T>(message: T, pattern: string): T {
   if (!requiresRpcSignature(pattern, message)) return message;
-  const secret = process.env.RPC_ACTOR_SECRET?.trim();
-  if (!secret) {
-    throw new Error(`RPC_ACTOR_SECRET must be set to sign ${pattern}`);
-  }
+  const secret = rpcSecretFor('tutor', 'third');
   return signRpcMessage(message as object, pattern, secret, nextSignatureTs()) as unknown as T;
 }
 
@@ -160,7 +163,7 @@ export class RmqProducer implements OnModuleDestroy {
     maxRetries: number = 2,
   ): Promise<TResponse> {
     const client = this.clients[resolveRmqTarget(pattern)];
-    // First seal outside the loop, so a missing RPC_ACTOR_SECRET fails at once instead of retrying.
+    // First seal outside the loop, so a missing RPC key fails at once instead of retrying.
     const { record: firstRecord, headers } = withTraceHeaders(sealAndSign(message, pattern));
     const correlationId = headers[CORRELATION_ID_HEADER];
     const traceId = headers[TRACE_ID_HEADER];

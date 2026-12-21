@@ -348,6 +348,10 @@ export const ERROR_TRANSLATIONS = {
     vi: 'Không có quyền trò chuyện với người dùng này',
     en: 'You are not allowed to chat with this user',
   },
+  CHAT_CLASS_MEMBER_NOT_ALLOWED: {
+    vi: 'Chỉ gia sư của lớp hoặc quản trị viên được thêm thành viên vào nhóm chat lớp, và người được thêm phải thuộc lớp',
+    en: 'Only the class tutor or an admin can add members to a class chat, and they must belong to the class',
+  },
   CHAT_DIRECT_NO_ADD_PARTICIPANT: {
     vi: 'Không thể thêm thành viên vào cuộc trò chuyện trực tiếp',
     en: 'Cannot add participants to a direct conversation',

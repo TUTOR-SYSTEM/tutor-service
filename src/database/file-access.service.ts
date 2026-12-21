@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ERROR_MESSAGES } from '../data/constants';
 import { PrismaService } from './prisma.service';
+import { RmqProducer } from '../features/rabbitmq/rmq.producer';
 
 type Actor = { userId: string; role?: string | null };
 
@@ -100,7 +101,10 @@ export async function queryIsFileKeyReferenced(
 
 @Injectable()
 export class FileAccessService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rmq: RmqProducer,
+  ) {}
 
   canAccess(args: Actor & { key: string }) {
     return queryCanAccessFile(this.prisma, args);
@@ -108,8 +112,8 @@ export class FileAccessService {
 
   /**
    * Chặn "khai key": quyền tải file dựa trên việc key nằm trong dòng mà user có quyền, nên khi
-   * ghi, user chỉ được gắn key mới (chưa ai dùng, tức file vừa upload) hoặc key họ vốn đã xem
-   * được. Gắn key của người khác sẽ bị từ chối.
+   * ghi, user chỉ được gắn key họ vốn đã xem được, hoặc key chưa ai dùng nhưng do chính họ upload
+   * (owner metadata trên R2, S9). Gắn key của người khác sẽ bị từ chối.
    */
   async assertKeysUsable({
     files,
@@ -123,9 +127,29 @@ export class FileAccessService {
       ),
     ];
     for (const key of keys) {
-      if (!(await queryIsFileKeyReferenced(this.prisma, key))) continue;
+      if (!(await queryIsFileKeyReferenced(this.prisma, key))) {
+        // S9: a key no row references yet may be attached only by the user who uploaded it.
+        const owner = await this.ownerOf(key);
+        if (owner !== null && owner === userId) continue;
+        throw new ForbiddenException(ERROR_MESSAGES.FILE_KEY_NOT_ALLOWED);
+      }
       if (await queryCanAccessFile(this.prisma, { key, userId, role })) continue;
       throw new ForbiddenException(ERROR_MESSAGES.FILE_KEY_NOT_ALLOWED);
+    }
+  }
+
+  /** Owner recorded on the stored object by third-service; null when unknown or not found (fail closed). */
+  private async ownerOf(key: string): Promise<string | null> {
+    try {
+      const { owner } = await this.rmq.send<{ owner: string | null }, { key: string }>(
+        'upload.owner',
+        { key },
+        5000,
+        0,
+      );
+      return owner ?? null;
+    } catch {
+      return null;
     }
   }
 }

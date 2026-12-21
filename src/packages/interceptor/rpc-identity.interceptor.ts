@@ -52,7 +52,7 @@ export const REPLAY_KEY_PREFIX = 'rpc-actor-replay:';
 @Injectable()
 export class RpcIdentityInterceptor implements NestInterceptor {
   constructor(
-    private readonly secret: string,
+    private readonly secrets: string[],
     private readonly replayGuard: RpcReplayGuard,
   ) {}
 
@@ -62,7 +62,7 @@ export class RpcIdentityInterceptor implements NestInterceptor {
     const data = rpc.getData<unknown>();
     if (!carriesIdentity(data)) return next.handle();
     const pattern = rpc.getContext<RmqContext>().getPattern();
-    if (!verifyRpcIdentity(pattern, data, this.secret)) {
+    if (!this.secrets.some((secret) => verifyRpcIdentity(pattern, data, secret))) {
       throw new ForbiddenException('FORBIDDEN_RPC_IDENTITY');
     }
     // verify first, so unsigned traffic never reaches the shared counter
