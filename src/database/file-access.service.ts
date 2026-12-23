@@ -11,7 +11,7 @@ type Actor = { userId: string; role?: string | null };
  * - buổi học: gia sư của lớp; học sinh đang học lớp và phụ huynh của học sinh đó (file bài tập của
  *   buổi chỉ mở cho học sinh/phụ huynh khi buổi đã COMPLETED, khớp `gateExercises`);
  * - bài tập (đề, bài nộp, đáp án): gia sư chấm, học sinh làm bài, phụ huynh của học sinh;
- * - bài giảng (lesson): mọi TUTOR.
+ * - bài giảng (lesson): mọi TUTOR; học sinh/phụ huynh của lớp đã có buổi COMPLETED của bài đó.
  * So khớp đúng phần tử JSON: `cột @> [{"key": <key>}]` (containment), không tìm chuỗi con.
  */
 export async function queryCanAccessFile(
@@ -57,6 +57,16 @@ export async function queryCanAccessFile(
             e.tutor_id = ${userId}::uuid
             OR (e.status = 'GRADED' AND (e.student_id = ${userId}::uuid OR st.parent_id = ${userId}::uuid))
           )
+      )
+      -- tài liệu bài giảng đã mở cho lớp: buổi học của bài đó đã COMPLETED (khớp visibleMaterialsFor)
+      OR EXISTS (
+        SELECT 1 FROM lessons l
+        JOIN class_sessions s ON s.lesson_id = l.id AND s.status = 'COMPLETED'
+        JOIN class_students cs ON cs.class_id = s.class_id
+        JOIN users st ON st.id = cs.student_id
+        WHERE (l.theory_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
+            OR l.exercise_urls @> jsonb_build_array(jsonb_build_object('key', ${key}::text)))
+          AND (cs.student_id = ${userId}::uuid OR st.parent_id = ${userId}::uuid)
       )
       OR (
         ${role ?? ''} = 'TUTOR'

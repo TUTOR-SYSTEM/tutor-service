@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -115,9 +116,15 @@ export class JwtAuthGuard implements CanActivate {
     try {
       decoded = this.jwtService.verify(token, {
         secret: accessSecret,
+        algorithms: ['HS256'],
       });
     } catch {
       throw new UnauthorizedException('Unauthorized ...');
+    }
+
+    // Temporary password: nothing here is usable until it is replaced (user-service).
+    if ((decoded as { mustChangePassword?: unknown } | null)?.mustChangePassword === true) {
+      throw new ForbiddenException(ERROR_MESSAGES.MUST_CHANGE_PASSWORD);
     }
 
     const payload = parseAccessPayload(decoded);
