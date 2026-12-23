@@ -11,12 +11,14 @@
  * Optional: SEED_SUFFIX=<string> to avoid unique-constraint collisions on rerun (default: timestamp)
  */
 import 'dotenv/config';
+import './_guard-not-production';
+import { requireSeedPassword } from './_seed-password';
 import type { User } from '@prisma/client';
 import { createPrisma } from './lib/prisma';
 import { hashData } from '../src/packages/helpers/hashingData.helper';
 
 const suffix = (process.env.SEED_SUFFIX?.trim() || String(Date.now()).slice(-6)).toLowerCase();
-const SHARED_PASSWORD = 'Demo@123456';
+const SHARED_PASSWORD = requireSeedPassword();
 
 type FileRef = { name: string; url: string; key: string };
 
@@ -305,7 +307,7 @@ async function main() {
 
   console.log('\n── Done ───────────────────────────────────────────────────────');
   console.log(`Suffix used: ${suffix} (set SEED_SUFFIX to control / avoid collisions on rerun)`);
-  console.log(`Shared password for newly-created accounts (parents/students): ${SHARED_PASSWORD}`);
+  console.log('Newly-created accounts use SEED_PASSWORD.');
   console.log(`Tutor account used: ${tutor.email} (id = ${tutor.id})`);
   console.log(`Class id: ${cls.id} · Curriculum id: ${curriculum.id}`);
 
