@@ -99,8 +99,7 @@ to it currently.
 
 `generate-controller`, `generate-db-table`, `generate-entity`, `generate-feature`,
 `generate-module`, `generate-repository`, `generate-service` — all scoped to this repo's own
-`class`-style layering. `jev-router` (`.claude/skills/jev-router/`) routes prompts to an agent/model
-via the TypeSafe API through UserPromptSubmit / PreToolUse hooks in `.claude/settings.json`.
+`class`-style layering.
 
 ## Available Agents
 
