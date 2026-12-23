@@ -302,6 +302,10 @@ export const ERROR_TRANSLATIONS = {
     vi: 'Kiểm tra vai trò người dùng thất bại',
     en: 'Check role user failed',
   },
+  MUST_CHANGE_PASSWORD: {
+    vi: 'Bạn phải đổi mật khẩu tạm thời trước khi tiếp tục',
+    en: 'You must change your temporary password first',
+  },
   UNAUTHORIZED: { vi: 'Chưa xác thực', en: 'Unauthorized' },
   ADMIN_ROLE_REQUIRED: { vi: 'Yêu cầu quyền quản trị', en: 'Admin role required' },
   PERMISSION_DENIED: {

@@ -132,7 +132,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         algorithms: ['HS256'],
       });
 
-      if (!decoded || decoded.typ !== 'access') {
+      if (!decoded || decoded.typ !== 'access' || decoded.mustChangePassword === true) {
         client.disconnect();
         return;
       }

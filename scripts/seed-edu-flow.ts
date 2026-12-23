@@ -7,13 +7,15 @@
  * Requires the dev server to be running (port 4001).
  */
 import 'dotenv/config';
+import './_guard-not-production';
+import { requireSeedPassword } from './_seed-password';
 import { createPrisma } from './lib/prisma';
 
 const BASE = 'http://localhost:4001';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 const TUTOR_EMAIL = 'dang04223@gmail.com';
-const TUTOR_PASSWORD = 'Admin@123456';
+const TUTOR_PASSWORD = requireSeedPassword();
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 async function post<T>(path: string, body: unknown, token?: string): Promise<T> {
