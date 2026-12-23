@@ -142,14 +142,6 @@ export class ConversationService {
       throw new NotFoundException('Current user not found');
     }
 
-    // S15: a tutor may not open a direct chat with an admin or another tutor (spam/phishing vector).
-    if (
-      currentUser.role === 'TUTOR' &&
-      (targetUser.role === 'ADMIN' || targetUser.role === 'TUTOR')
-    ) {
-      throw new ForbiddenException('Tutor cannot start a direct chat with admins or other tutors');
-    }
-
     await this.validateChatPermission(
       currentUser.role ?? 'STUDENT',
       targetUser.role ?? 'STUDENT',
@@ -227,6 +219,13 @@ export class ConversationService {
     });
 
     if (existing) {
+      // an admin opening a class chat joins it, otherwise reading it back is a 403
+      if (isAdmin) {
+        await this.prisma.conversationParticipant.createMany({
+          data: [{ conversationId: existing.id, userId }],
+          skipDuplicates: true,
+        });
+      }
       return this.getConversationById(existing.id, userId);
     }
 
@@ -244,7 +243,13 @@ export class ConversationService {
       select: { studentId: true },
     });
 
-    const participantIds = [classData.tutorId, ...studentRows.map((s) => s.studentId)];
+    const participantIds = [
+      ...new Set([
+        classData.tutorId,
+        ...studentRows.map((s) => s.studentId),
+        ...(isAdmin ? [userId] : []),
+      ]),
+    ];
 
     await this.prisma.conversationParticipant.createMany({
       data: participantIds.map((id) => ({ conversationId: newConv.id, userId: id })),
@@ -405,7 +410,13 @@ export class ConversationService {
     if (currentUserRole === 'ADMIN') return;
 
     if (currentUserRole === 'TUTOR') {
-      if (targetUserRole === 'ADMIN' || targetUserRole === 'TUTOR') return;
+      // S15: a tutor may not reach an admin or another tutor (spam/phishing vector). Checked here so
+      // it holds for direct chats, group creation and adding a member alike.
+      if (targetUserRole === 'ADMIN' || targetUserRole === 'TUTOR') {
+        throw new ForbiddenException(
+          'Tutor cannot start a direct chat with admins or other tutors',
+        );
+      }
 
       if (targetUserRole === 'STUDENT' || targetUserRole === 'PARENT') {
         const hasAccess = await this.checkTutorStudentAccess(currentUserId, targetUserId);

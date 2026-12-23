@@ -544,6 +544,48 @@ describe('ConversationService', () => {
     });
   });
 
+  describe('admin opening a class chat', () => {
+    beforeEach(() => {
+      jest.spyOn(service, 'getConversationById').mockResolvedValue({ id: CONV_ID } as never);
+      prisma.class.findUnique.mockResolvedValue({ id: CLASS_ID, name: 'Math', tutorId: OTHER_ID });
+      prisma.classStudent.findMany.mockResolvedValue([]);
+    });
+
+    it('is made a participant of a new chat, so reading it back is allowed', async () => {
+      prisma.conversation.findFirst.mockResolvedValue(null);
+      prisma.conversation.create.mockResolvedValue({ id: CONV_ID });
+
+      await service.createClassConversation(USER_ID, CLASS_ID, 'ADMIN');
+
+      expect(prisma.conversationParticipant.createMany).toHaveBeenCalledWith({
+        data: [OTHER_ID, USER_ID].map((userId) => ({ conversationId: CONV_ID, userId })),
+      });
+    });
+
+    it('joins an existing chat', async () => {
+      prisma.conversation.findFirst.mockResolvedValue({ id: CONV_ID });
+
+      await service.createClassConversation(USER_ID, CLASS_ID, 'ADMIN');
+
+      expect(prisma.conversationParticipant.createMany).toHaveBeenCalledWith({
+        data: [{ conversationId: CONV_ID, userId: USER_ID }],
+        skipDuplicates: true,
+      });
+    });
+  });
+
+  it.each(['ADMIN', 'TUTOR'])('does not let a tutor put a %s into a group', async (role) => {
+    prisma.user.findMany.mockResolvedValue([
+      { id: USER_ID, role: 'TUTOR' },
+      { id: OTHER_ID, role },
+    ]);
+
+    await expect(service.createGroupConversation(USER_ID, 'G', [OTHER_ID])).rejects.toThrow(
+      'Tutor cannot start a direct chat with admins or other tutors',
+    );
+    expect(prisma.conversation.create).not.toHaveBeenCalled();
+  });
+
   describe('createClassConversation authorization (TS-04)', () => {
     beforeEach(() => {
       jest.spyOn(service, 'getConversationById').mockResolvedValue({ id: CONV_ID } as never);

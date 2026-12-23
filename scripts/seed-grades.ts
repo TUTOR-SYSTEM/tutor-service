@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import 'dotenv/config';
+import './_guard-not-production';
 import { createPrisma } from './lib/prisma';
 
 async function main(): Promise<void> {

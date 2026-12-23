@@ -6,11 +6,13 @@
  * Usage: bun scripts/seed-physics-10.ts
  */
 import 'dotenv/config';
+import './_guard-not-production';
+import { requireSeedPassword } from './_seed-password';
 import { createPrisma } from './lib/prisma';
 import { hashData } from '../src/packages/helpers/hashingData.helper';
 
 const TUTOR_EMAIL = 'vatly10.gv@demo.dev';
-const TUTOR_PASSWORD = 'Demo@123456';
+const TUTOR_PASSWORD = requireSeedPassword();
 
 async function main() {
   const prisma = createPrisma();
