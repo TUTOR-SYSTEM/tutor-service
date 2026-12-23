@@ -36,6 +36,8 @@ services:
       PORT: '4001'
       # production by default: no stack traces, Swagger off, CORS_ORIGINS required
       NODE_ENV: ${NODE_ENV:-production}
+      # Swagger UI at /api-docs in production; SWAGGER_ENABLED=false in the shell/.env turns it off.
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     networks: [app-network]
 
 networks:
