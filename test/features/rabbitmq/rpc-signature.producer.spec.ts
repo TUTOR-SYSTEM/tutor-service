@@ -54,8 +54,8 @@ describe('RmqProducer rpcSig signing (third-service replay guard)', () => {
     expect(verifyRpcSignature('email.send', dataOf(third.send.mock.calls[0]), SECRET)).toBe(true);
   });
 
-  it('leaves non-sensitive redis keys and other patterns unsigned', async () => {
-    await producer.send('redis.get', { key: 'cache:x' }, 1000, 0);
+  it('leaves session reads and other services unsigned', async () => {
+    await producer.send('redis.get', { key: 'session:u1:s1' }, 1000, 0);
     await producer.send('user.linkStudentsToTutor', { classId: 'c1', studentIds: [] }, 1000, 0);
     expect(dataOf(third.send.mock.calls[0]).rpcSig).toBeUndefined();
     expect(dataOf(user.send.mock.calls[0]).rpcSig).toBeUndefined();

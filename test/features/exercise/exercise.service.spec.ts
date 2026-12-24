@@ -673,6 +673,39 @@ describe('ExerciseService', () => {
     });
   });
 
+  describe('startGradingService', () => {
+    const start = (status: string, userId = TUTOR_ID, role = 'TUTOR') => {
+      repo.findById.mockResolvedValue({ id: EXERCISE_ID, tutorId: TUTOR_ID, status });
+      return service.startGradingService({ userId, role, id: EXERCISE_ID });
+    };
+
+    it('chuyển bài SUBMITTED sang GRADING bằng ghi có điều kiện', async () => {
+      repo.update.mockResolvedValue({ id: EXERCISE_ID, status: 'GRADING' });
+
+      await expect(start('SUBMITTED')).resolves.toMatchObject({ status: 'GRADING' });
+      expect(repo.update).toHaveBeenCalledWith({
+        id: EXERCISE_ID,
+        data: { status: 'GRADING' },
+        onlyStatus: 'SUBMITTED',
+      });
+    });
+
+    it('gọi lại khi đang GRADING thì không ghi gì', async () => {
+      await expect(start('GRADING')).resolves.toMatchObject({ status: 'GRADING' });
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it('từ chối người không được chấm', async () => {
+      await expect(start('SUBMITTED', OTHER_ID)).rejects.toThrow(ForbiddenException);
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it.each(['GRADED', 'ASSIGNED', 'RESUBMIT'])('từ chối bài %s', async (status) => {
+      repo.update.mockResolvedValue(null);
+      await expect(start(status)).rejects.toThrow(BadRequestException);
+    });
+  });
+
   describe('requestResubmitService', () => {
     const found = {
       id: EXERCISE_ID,

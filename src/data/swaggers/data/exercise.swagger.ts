@@ -35,7 +35,7 @@ export const EXERCISE_SWAGGERS_DATA = {
       exerciseUrls: FILE_URL_ITEMS,
       status: {
         type: 'string',
-        enum: ['SUBMITTED', 'GRADED', 'RESUBMIT'],
+        enum: ['SUBMITTED', 'GRADING', 'GRADED', 'RESUBMIT'],
         default: 'SUBMITTED',
         description: 'Trang thai bai nop',
       },

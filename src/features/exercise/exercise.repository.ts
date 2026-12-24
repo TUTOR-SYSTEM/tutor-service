@@ -173,14 +173,20 @@ export class ExerciseRepository {
     id,
     data,
     notStatus,
+    onlyStatus,
   }: {
     id: string;
     data: ExerciseUpdate;
     notStatus?: ExerciseStatus;
+    onlyStatus?: ExerciseStatus;
   }): Promise<ExerciseDetailDto | null> {
     try {
       const row = await this.prisma.exercise.update({
-        where: { id, ...(notStatus ? { status: { not: notStatus } } : {}) },
+        where: {
+          id,
+          ...(notStatus ? { status: { not: notStatus } } : {}),
+          ...(onlyStatus ? { status: onlyStatus } : {}),
+        },
         data,
       });
       return this.map(row);

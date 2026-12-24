@@ -40,6 +40,11 @@ export class ExerciseRpcController {
     return this.exerciseService.submitExerciseService(payload);
   }
 
+  @MessagePattern('exercise.startGrading')
+  startGrading(@Payload() payload: { userId: string; role?: string; id: string }) {
+    return this.exerciseService.startGradingService(payload);
+  }
+
   @MessagePattern('exercise.grade')
   grade(@Payload() payload: { userId: string; role?: string; id: string; data: GradeExerciseDto }) {
     return this.exerciseService.gradeExerciseService(payload);
