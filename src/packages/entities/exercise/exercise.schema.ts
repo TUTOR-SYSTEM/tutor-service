@@ -8,7 +8,13 @@ const fileUrlSchema = z.object({
 
 const MAX_FILES = 20;
 
-export const exerciseStatusEnum = z.enum(['ASSIGNED', 'SUBMITTED', 'GRADED', 'RESUBMIT']);
+export const exerciseStatusEnum = z.enum([
+  'ASSIGNED',
+  'SUBMITTED',
+  'GRADING',
+  'GRADED',
+  'RESUBMIT',
+]);
 
 export const createExerciseSchema = z.object({
   tutorId: z

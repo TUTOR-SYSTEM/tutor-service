@@ -149,10 +149,12 @@ export class DashboardRepository {
     toGrade: number;
     graded: number;
   }> {
-    const [row] = await this.prisma.$queryRaw<{ pending: number; toGrade: number; graded: number }[]>`
+    const [row] = await this.prisma.$queryRaw<
+      { pending: number; toGrade: number; graded: number }[]
+    >`
       SELECT
         (count(*) FILTER (WHERE status IN ('ASSIGNED', 'RESUBMIT')))::int AS "pending",
-        (count(*) FILTER (WHERE status = 'SUBMITTED'))::int AS "toGrade",
+        (count(*) FILTER (WHERE status IN ('SUBMITTED', 'GRADING')))::int AS "toGrade",
         (count(*) FILTER (WHERE status = 'GRADED'))::int AS "graded"
       FROM exercises WHERE ${filter}`;
     return {

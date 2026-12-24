@@ -94,6 +94,7 @@ enum AssignmentStatus {
 enum ExerciseStatus {
   ASSIGNED
   SUBMITTED
+  GRADING
   GRADED
   RESUBMIT
 

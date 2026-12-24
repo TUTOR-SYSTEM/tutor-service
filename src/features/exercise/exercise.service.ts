@@ -414,6 +414,38 @@ export class ExerciseService {
     return updated;
   }
 
+  // tutor starts grading (SUBMITTED -> GRADING); the student may then delete submitted files
+  async startGradingService({
+    userId,
+    role,
+    id,
+  }: {
+    userId: string;
+    role?: string | null;
+    id: string;
+  }) {
+    this.assertUuid(userId, 'User Id');
+    this.assertUuid(id, 'Exercise Id');
+
+    const found = await this.repo.findById({ id });
+    if (!found) throw new NotFoundException(ERROR_MESSAGES.EXERCISE_NOT_FOUND);
+    if (!this.canGrade({ userId, role }, found.tutorId)) {
+      throw new ForbiddenException(ERROR_MESSAGES.EXERCISE_GRADE_NOT_ALLOWED);
+    }
+    if (found.status === 'GRADING') return found;
+    if (found.status === 'GRADED') {
+      throw new BadRequestException(ERROR_MESSAGES.EXERCISE_ALREADY_GRADED);
+    }
+    // conditional write: a status change that lands after the read above wins
+    const updated = await this.repo.update({
+      id,
+      data: { status: 'GRADING' },
+      onlyStatus: 'SUBMITTED',
+    });
+    if (!updated) throw new BadRequestException(ERROR_MESSAGES.EXERCISE_NOT_SUBMITTED);
+    return updated;
+  }
+
   // tutor grades the submission
   async gradeExerciseService({
     userId,
