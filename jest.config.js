@@ -30,6 +30,7 @@ module.exports = {
   coverageDirectory: './coverage',
   coverageProvider: 'v8',
   testEnvironment: 'node',
+  setupFilesAfterEnv: ['<rootDir>/test/jest.setup.ts'],
   moduleNameMapper: {
     '^@packages/(.*)$': '<rootDir>/src/packages/$1',
     '^src/(.*)$': '<rootDir>/src/$1',
