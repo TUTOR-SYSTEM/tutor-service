@@ -49,6 +49,7 @@ describe('AgentsService limits', () => {
       jest.useFakeTimers();
       try {
         queryMock.mockImplementation(() =>
+          // eslint-disable-next-line require-yield -- stuck run: never yields
           (async function* () {
             await new Promise(() => {});
           })(),
