@@ -5,7 +5,7 @@ import 'dotenv/config';
 import { resolveRabbitMqUrl } from './features/rabbitmq/rmq-url';
 import { Logger } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
-import { MicroserviceOptions, Transport } from '@nestjs/microservices';
+import { MicroserviceOptions } from '@nestjs/microservices';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ResponseInterceptor } from '@packages/interceptor/response.interceptor';
@@ -19,12 +19,13 @@ import {
 import { RmqProducer } from './features/rabbitmq/rmq.producer';
 import { resolveCorsOrigins } from '@packages/helpers/cors.helper';
 import { isSwaggerEnabled } from '@packages/helpers/swagger.helper';
-import { assertRpcKeys } from '@packages/helpers/rpc-keys.helper';
+import { assertRpcKeys, rpcSecretsOfPeers } from '@packages/helpers/rpc-keys.helper';
+import { rmqServer } from './features/rabbitmq/rmq-exchange';
 
 async function bootstrap() {
   // tutor-service verifies the identity gateway seals (RPC_KEY_GATEWAY_TUTOR) and seals/signs for
   // user and third with its own pair keys. Boot fails when no valid key is configured (F-27).
-  const rpcKeys = assertRpcKeys('tutor');
+  assertRpcKeys('tutor');
   const app = await NestFactory.create(AppModule, {
     logger: ['error', 'warn', 'log', 'debug', 'verbose'],
   });
@@ -43,15 +44,15 @@ async function bootstrap() {
   // fallback keeps handling errors instead). Deferring means listener registration happens
   // inside `startAllMicroservices()` → `listen()`, after our filter is already in place.
   const rmqMicroservice = app.connectMicroservice<MicroserviceOptions>(
-    {
-      transport: Transport.RMQ,
-      options: {
+    rmqServer(
+      {
         urls: [resolveRabbitMqUrl() ?? 'amqp://guest:guest@localhost:5672'],
         queue: process.env.TUTOR_QUEUE ?? 'tutor_queue',
         queueOptions: { durable: true },
         prefetchCount: 10,
       },
-    },
+      ['gateway'],
+    ),
     { deferInitialization: true },
   );
 
@@ -72,7 +73,10 @@ async function bootstrap() {
     return count === 1;
   };
   rmqMicroservice.useGlobalInterceptors(
-    new RpcIdentityInterceptor(rpcKeys, new RpcReplayGuard(replayClaim)),
+    new RpcIdentityInterceptor(
+      rpcSecretsOfPeers('tutor', ['gateway']),
+      new RpcReplayGuard(replayClaim),
+    ),
     new TraceContextInterceptor(),
   );
 

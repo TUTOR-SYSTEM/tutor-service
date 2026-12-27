@@ -43,7 +43,8 @@ export class NotificationNotifier {
           this.rmqProducer.send<unknown, Record<string, unknown>>(
             'notification.create',
             {
-              role: input.role ?? 'TUTOR',
+              // third lets tutor-service's key speak as SYSTEM, not ADMIN (both are trusted there).
+              role: input.role === 'ADMIN' ? NOTIFICATION_SYSTEM_ROLE : (input.role ?? 'TUTOR'),
               type: input.type,
               title: input.title,
               content: input.content,
