@@ -16,6 +16,7 @@ type ExerciseUpdate = Partial<{
   score: string | null;
   comment: string | null;
   gradedAt: Date | null;
+  submittedLate: boolean;
 }>;
 
 @Injectable()
@@ -34,6 +35,7 @@ export class ExerciseRepository {
       exerciseUrls: (row.exerciseUrls ?? []) as ExerciseDetailDto['exerciseUrls'],
       answerKeyUrls: (row.answerKeyUrls ?? []) as ExerciseDetailDto['answerKeyUrls'],
       status: row.status,
+      submittedLate: row.submittedLate,
       score: row.score !== null ? Number(row.score) : null,
       comment: row.comment,
       gradedAt: row.gradedAt ? row.gradedAt.toISOString() : null,
@@ -42,7 +44,11 @@ export class ExerciseRepository {
     };
   }
 
-  async create({ data }: { data: CreateExerciseDto }): Promise<ExerciseDetailDto> {
+  async create({
+    data,
+  }: {
+    data: CreateExerciseDto & { submittedLate?: boolean };
+  }): Promise<ExerciseDetailDto> {
     const row = await this.prisma.exercise.create({
       data: {
         tutorId: data.tutorId,
@@ -52,9 +58,19 @@ export class ExerciseRepository {
         issueUrls: data.issueUrls ?? [],
         exerciseUrls: data.exerciseUrls ?? [],
         status: data.status ?? 'SUBMITTED',
+        submittedLate: data.submittedLate ?? false,
       },
     });
     return this.map(row);
+  }
+
+  /** Exercise deadline of a session, or null when the session has none. */
+  async getSessionDueAt(sessionId: string): Promise<Date | null> {
+    const row = await this.prisma.classSession.findUnique({
+      where: { id: sessionId },
+      select: { exerciseDueAt: true },
+    });
+    return row?.exerciseDueAt ?? null;
   }
 
   // the existing submission of a student for a given session (one submission per session)

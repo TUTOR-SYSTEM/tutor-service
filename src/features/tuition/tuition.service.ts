@@ -60,6 +60,24 @@ export class TuitionService {
     return tuition;
   }
 
+  /** Where to pay a record: only for people who can read that record. */
+  async getPaymentAccount({
+    userId,
+    role,
+    id,
+  }: {
+    userId: string;
+    role?: string | null;
+    id: string;
+  }) {
+    this.assertUserId(userId);
+    if (!id || !checkUuidValid({ data: id }))
+      throw new BadRequestException(ERROR_MESSAGES.ID_MUST_BE_UUID);
+    const account = await this.repo.findPayeeAccount(id, userId, role);
+    if (account === undefined) throw new NotFoundException(ERROR_MESSAGES.TUITION_RECORD_NOT_FOUND);
+    return { account };
+  }
+
   async update(id: string, dto: UpdateTuitionDto, tutorId: string, role?: string | null) {
     if (!id || !checkUuidValid({ data: id }))
       throw new BadRequestException(ERROR_MESSAGES.ID_MUST_BE_UUID);

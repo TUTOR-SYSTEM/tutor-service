@@ -24,6 +24,7 @@ export type ExerciseDetailDto = {
   issueUrls: { name: string; url: string; key: string }[];
   exerciseUrls: { name: string; url: string; key: string }[];
   answerKeyUrls: { name: string; url: string; key: string }[];
+  submittedLate: boolean;
   status: ExerciseStatus;
   score: number | null;
   comment: string | null;

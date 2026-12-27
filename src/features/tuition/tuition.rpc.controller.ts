@@ -40,6 +40,11 @@ export class TuitionRpcController {
     return this.tuitionService.findById(parseRpcPayload(tuitionIdPayloadSchema, payload));
   }
 
+  @MessagePattern('tuition.getPaymentAccount')
+  getPaymentAccount(@Payload() payload: unknown) {
+    return this.tuitionService.getPaymentAccount(parseRpcPayload(tuitionIdPayloadSchema, payload));
+  }
+
   @MessagePattern('tuition.update')
   update(@Payload() payload: unknown) {
     const parsed = parseRpcPayload(tuitionUpdatePayloadSchema, payload);

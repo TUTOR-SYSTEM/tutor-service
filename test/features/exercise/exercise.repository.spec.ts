@@ -54,6 +54,7 @@ describe('ExerciseRepository', () => {
           issueUrls: [],
           exerciseUrls: [],
           status: 'SUBMITTED',
+          submittedLate: false,
         },
       });
     });

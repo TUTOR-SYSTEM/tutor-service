@@ -16,6 +16,7 @@ describe('TuitionService', () => {
 
   beforeEach(async () => {
     repo = {
+      findPayeeAccount: jest.fn(),
       create: jest.fn(),
       findAll: jest.fn(),
       findById: jest.fn(),
@@ -280,6 +281,24 @@ describe('TuitionService', () => {
         new NotFoundException(ERROR_MESSAGES.TUITION_RECORD_NOT_FOUND),
       );
       expect(repo.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getPaymentAccount', () => {
+    const ask = () => service.getPaymentAccount({ userId: TUTOR_ID, id: TUITION_ID });
+
+    it('returns NotFound to someone who cannot read the record', async () => {
+      repo.findPayeeAccount.mockResolvedValue(undefined);
+
+      await expect(ask()).rejects.toThrow(
+        new NotFoundException(ERROR_MESSAGES.TUITION_RECORD_NOT_FOUND),
+      );
+    });
+
+    it('returns null when the tutor has no account yet', async () => {
+      repo.findPayeeAccount.mockResolvedValue(null);
+
+      await expect(ask()).resolves.toEqual({ account: null });
     });
   });
 });

@@ -53,6 +53,7 @@ describe('ExerciseService', () => {
     fileAccess = { assertKeysUsable: jest.fn().mockResolvedValue(undefined) };
     repo = {
       create: jest.fn(),
+      getSessionDueAt: jest.fn().mockResolvedValue(null),
       findAll: jest.fn(),
       findById: jest.fn(),
       findByStudentSession: jest.fn().mockResolvedValue(null),
@@ -108,7 +109,7 @@ describe('ExerciseService', () => {
       });
 
       expect(repo.create).toHaveBeenCalledWith({
-        data: { ...baseCreate, status: 'SUBMITTED' },
+        data: { ...baseCreate, status: 'SUBMITTED', submittedLate: false },
       });
       // a student must not receive the answer key before the exercise is graded
       expect(result).toMatchObject({ id: EXERCISE_ID, answerKeyUrls: [] });
@@ -436,7 +437,7 @@ describe('ExerciseService', () => {
 
       expect(repo.update).toHaveBeenCalledWith({
         id: EXERCISE_ID,
-        data: { exerciseUrls: ['https://files/a.pdf'], status: 'SUBMITTED' },
+        data: { exerciseUrls: ['https://files/a.pdf'], status: 'SUBMITTED', submittedLate: false },
         notStatus: 'GRADED',
       });
     });
@@ -789,6 +790,57 @@ describe('ExerciseService', () => {
         }),
       ).rejects.toThrow(ConflictException);
       expect(repo.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('late submissions', () => {
+    const row = {
+      id: EXERCISE_ID,
+      studentId: STUDENT_ID,
+      tutorId: TUTOR_ID,
+      sessionId: SESSION_ID,
+      answerKeyUrls: [],
+      submittedLate: false,
+    };
+    const submit = () =>
+      service.submitExerciseService({
+        userId: STUDENT_ID,
+        role: 'STUDENT',
+        id: EXERCISE_ID,
+        data: { exerciseUrls: baseCreate.exerciseUrls },
+      });
+    const savedFlag = () => repo.update.mock.calls[0][0].data.submittedLate;
+
+    beforeEach(() => {
+      repo.getSessionDueAt.mockResolvedValue(new Date(Date.now() - 60_000));
+    });
+
+    it('marks a submission sent after the deadline', async () => {
+      repo.findById.mockResolvedValue({ ...row, status: 'ASSIGNED' });
+      repo.update.mockResolvedValue({ ...row, status: 'SUBMITTED', submittedLate: true });
+
+      await submit();
+
+      expect(savedFlag()).toBe(true);
+    });
+
+    it('does not mark one sent before the deadline', async () => {
+      repo.getSessionDueAt.mockResolvedValue(new Date(Date.now() + 60_000));
+      repo.findById.mockResolvedValue({ ...row, status: 'ASSIGNED' });
+      repo.update.mockResolvedValue({ ...row, status: 'SUBMITTED' });
+
+      await submit();
+
+      expect(savedFlag()).toBe(false);
+    });
+
+    it('keeps the first flag when the tutor asked for a resubmission', async () => {
+      repo.findById.mockResolvedValue({ ...row, status: 'RESUBMIT' });
+      repo.update.mockResolvedValue({ ...row, status: 'SUBMITTED' });
+
+      await submit();
+
+      expect(savedFlag()).toBe(false);
     });
   });
 });

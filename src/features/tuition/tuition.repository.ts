@@ -111,6 +111,23 @@ export class TuitionRepository {
     return row ? this.serialize(row) : null;
   }
 
+  /**
+   * Bank account of the tutor who collects this record, scoped like `findById`. `undefined` when the
+   * caller may not read the record; `null` when the tutor has not entered an account number.
+   */
+  async findPayeeAccount(id: string, userId: string, role?: string | null) {
+    const row = await this.prisma.tuition.findFirst({
+      where: { id, ...this.canRead(userId, role) },
+      select: { class: { select: { tutorId: true } } },
+    });
+    if (!row) return undefined;
+    const account = await this.prisma.tutorPaymentSetting.findUnique({
+      where: { tutorId: row.class.tutorId },
+      select: { bankName: true, accountHolder: true, accountNumber: true, branch: true },
+    });
+    return account?.accountNumber ? account : null;
+  }
+
   /** Unscoped re-read used only right after a write this repository just performed. */
   private async findRowUnscoped(id: string) {
     const row = await this.prisma.tuition.findFirst({ where: { id }, include: TUITION_INCLUDE });

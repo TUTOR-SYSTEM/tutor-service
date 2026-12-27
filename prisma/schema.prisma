@@ -456,6 +456,7 @@ model Exercise {
   // Đáp án/lời giải gia sư tải lên khi chấm, lưu cùng bài nộp.
   answerKeyUrls Json?         @default("[]") @map("answer_key_urls")
   status       ExerciseStatus @default(SUBMITTED)
+  submittedLate Boolean       @default(false) @map("submitted_late")
   score        Decimal?       @db.Decimal(5, 2)
   comment      String?
   gradedAt     DateTime?      @map("graded_at") @db.Timestamp(6)

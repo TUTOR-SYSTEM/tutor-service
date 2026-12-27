@@ -24,7 +24,7 @@ export class ReportService {
     ]);
 
     const avgAttendanceRate =
-      attendance.resolved > 0 ? Math.round((attendance.completed / attendance.resolved) * 100) : 0;
+      attendance.marked > 0 ? Math.round((attendance.present / attendance.marked) * 100) : 0;
     const submissionRate =
       submission.total > 0 ? Math.round((submission.submitted / submission.total) * 100) : 0;
 
@@ -54,8 +54,8 @@ export class ReportService {
     const results = await this.repo.getMonthlySessionAttendance(buckets);
 
     return buckets.map((bucket, i) => {
-      const { completed, resolved } = results[i];
-      const rate = resolved > 0 ? Math.round((completed / resolved) * 100) : 0;
+      const { present, marked } = results[i];
+      const rate = marked > 0 ? Math.round((present / marked) * 100) : 0;
       const mm = String(bucket.from.getMonth() + 1).padStart(2, '0');
       return { month: `${mm}/${bucket.from.getFullYear()}`, rate };
     });
