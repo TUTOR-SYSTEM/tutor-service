@@ -28,7 +28,10 @@ export class TuitionService {
       throw new BadRequestException(ERROR_MESSAGES.USER_ID_MUST_BE_UUID);
     if (!(await this.repo.isStudentEnrolled({ classId: dto.classId, studentId: dto.studentId })))
       throw new BadRequestException(ERROR_MESSAGES.STUDENT_NOT_IN_CLASS);
-    const result = await this.repo.create(dto);
+    // revenue is bucketed by `paidDate`: a record created as PAID needs one
+    const data =
+      dto.status === 'PAID' && dto.paidDate === undefined ? { ...dto, paidDate: new Date() } : dto;
+    const result = await this.repo.create(data);
     return result;
   }
 

@@ -1,4 +1,7 @@
-import { BadRequestException, Controller } from '@nestjs/common';
+import { BadRequestException, Controller, UseFilters } from '@nestjs/common';
+import { parseRpcPayload } from '@packages/pipes';
+import { RpcExceptionFilter } from '@packages/filters';
+import { actorPayloadSchema } from '@packages/entities/rpc/rpc-payload.schema';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   courseProgressSyncSchema,
@@ -9,12 +12,14 @@ import { CourseProgressService } from './course-progress.service';
 
 /** Message-pattern cho gateway (RMQ). Chỉ validate payload rồi gọi service. */
 @Controller()
+@UseFilters(RpcExceptionFilter)
 export class CourseProgressRpcController {
   constructor(private readonly service: CourseProgressService) {}
 
   @MessagePattern('courseProgress.getResults')
-  getResults(@Payload() payload: { userId: string }) {
-    return this.service.getResults(payload);
+  getResults(@Payload() payload: unknown) {
+    const { userId } = parseRpcPayload(actorPayloadSchema, payload);
+    return this.service.getResults({ userId });
   }
 
   @MessagePattern('courseProgress.sync')

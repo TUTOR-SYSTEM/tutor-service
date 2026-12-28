@@ -55,7 +55,7 @@ describe('RmqProducer rpcSig signing (third-service replay guard)', () => {
   });
 
   it('leaves non-sensitive redis keys and other patterns unsigned', async () => {
-    await producer.send('redis.get', { key: 'cache:x' }, 1000, 0);
+    await producer.send('redis.get', { key: 'session:u1:s1' }, 1000, 0);
     await producer.send('user.linkStudentsToTutor', { classId: 'c1', studentIds: [] }, 1000, 0);
     expect(dataOf(third.send.mock.calls[0]).rpcSig).toBeUndefined();
     expect(dataOf(user.send.mock.calls[0]).rpcSig).toBeUndefined();
@@ -79,11 +79,19 @@ describe('RmqProducer rpcSig signing (third-service replay guard)', () => {
     third.send
       .mockReturnValueOnce(throwError(() => new Error('transient')))
       .mockReturnValueOnce(of('ok'));
-    await producer.send('notification.create', { userId: 'u1', role: 'TUTOR', title: 't' });
+    await producer.send('notification.getAll', { userId: 'u1', role: 'TUTOR', title: 't' });
     const first = dataOf(third.send.mock.calls[0]);
     const second = dataOf(third.send.mock.calls[1]);
     expect(typeof first.identityBind).toBe('string');
     expect(second.identityBind).not.toBe(first.identityBind);
+  });
+
+  it('does not retry notification.create, which may already have been delivered', async () => {
+    third.send.mockReturnValue(throwError(() => new Error('amqp://u:p@broker down')));
+    await expect(
+      producer.send('notification.create', { userId: 'u1', role: 'TUTOR', title: 't' }),
+    ).rejects.toMatchObject({ response: { message: 'INTERNAL_SERVER_ERROR' } });
+    expect(third.send).toHaveBeenCalledTimes(1);
   });
 
   it('gives two identical messages sent in the same millisecond different signatures', async () => {

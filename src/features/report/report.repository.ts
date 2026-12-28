@@ -62,11 +62,11 @@ export class ReportRepository {
 
   /** Overall exercise submission rate across every exercise row. */
   async getGlobalSubmissionStats(): Promise<{ submitted: number; total: number }> {
-    const [total, resubmit] = await Promise.all([
+    const [total, submitted] = await Promise.all([
       this.prisma.exercise.count(),
-      this.prisma.exercise.count({ where: { status: 'RESUBMIT' } }),
+      this.prisma.exercise.count({ where: { status: { in: ['SUBMITTED', 'GRADING', 'GRADED'] } } }),
     ]);
-    return { submitted: total - resubmit, total };
+    return { submitted, total };
   }
 
   async getClassesTotal(search?: string): Promise<number> {
@@ -145,7 +145,7 @@ export class ReportRepository {
         >`
           SELECT s.class_id AS "classId",
                  count(*)::int AS total,
-                 (count(*) FILTER (WHERE e.status <> 'RESUBMIT'))::int AS submitted,
+                 (count(*) FILTER (WHERE e.status IN ('SUBMITTED', 'GRADING', 'GRADED')))::int AS submitted,
                  avg(e.score) AS "averageScore"
           FROM exercises e
           INNER JOIN class_sessions s ON e.session_id = s.id

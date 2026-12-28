@@ -7,6 +7,8 @@ import {
   Query,
   Req,
   UnauthorizedException,
+  Delete,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ConversationService } from './conversation.service';
@@ -146,6 +148,20 @@ export class ChatController {
       throw new UnauthorizedException();
     }
     return this.conversationService.addParticipant(id, userId, body.userId);
+  }
+
+  @Delete('conversations/:id/participants/:userId')
+  @ApiOperation({ summary: 'Leave a group, or remove a member (creator/admin)' })
+  async removeParticipant(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) targetUserId: string,
+    @Req() req: RequestWithUser,
+  ) {
+    const userId = req.user?.id;
+    if (!userId) {
+      throw new UnauthorizedException();
+    }
+    return this.conversationService.removeParticipant(id, userId, targetUserId, req.user?.role);
   }
 
   @Post('conversations/:id/read')

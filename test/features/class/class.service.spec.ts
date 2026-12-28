@@ -47,6 +47,7 @@ describe('ClassService', () => {
       delClass: jest.fn(),
       hasStudents: jest.fn().mockResolvedValue(false),
       hasTuitionHistory: jest.fn().mockResolvedValue(false),
+      hasCompletedSessions: jest.fn().mockResolvedValue(false),
       isEnrolled: jest.fn().mockResolvedValue(false),
       isParentOfEnrolled: jest.fn().mockResolvedValue(false),
       addStudents: jest.fn(),
@@ -65,8 +66,8 @@ describe('ClassService', () => {
       userExists: jest.fn().mockResolvedValue(true),
       getUserRoleById: jest.fn().mockResolvedValue({ id: TUTOR_ID, role: 'TUTOR' }),
       getUserRolesByIds: jest.fn().mockResolvedValue([
-        { id: STUDENT_A, role: 'STUDENT' },
-        { id: STUDENT_B, role: 'STUDENT' },
+        { id: STUDENT_A, role: 'STUDENT', tutorId: TUTOR_ID },
+        { id: STUDENT_B, role: 'STUDENT', tutorId: TUTOR_ID },
       ]),
     };
 
@@ -359,6 +360,7 @@ describe('ClassService', () => {
 
       expect(user.getUserRolesByIds).toHaveBeenCalledWith([STUDENT_A, STUDENT_B]);
       expect(repo.updateWithRoster).toHaveBeenCalledWith({
+        maxStudents: expect.any(Number),
         id: CLASS_ID,
         data: { name: 'Old' },
         studentIds: [STUDENT_A, STUDENT_B],
@@ -387,7 +389,7 @@ describe('ClassService', () => {
     it('refuses a student list containing a non-student and does not sync', async () => {
       repo.getClassByField.mockResolvedValue(existing);
       user.getUserRolesByIds.mockResolvedValue([
-        { id: STUDENT_A, role: 'STUDENT' },
+        { id: STUDENT_A, role: 'STUDENT', tutorId: TUTOR_ID },
         { id: STUDENT_B, role: 'TUTOR' },
       ]);
 
@@ -435,6 +437,7 @@ describe('ClassService', () => {
         data: { studentIds: [STUDENT_A, STUDENT_B] },
       });
       expect(repo.updateWithRoster).toHaveBeenCalledWith({
+        maxStudents: expect.any(Number),
         id: CLASS_ID,
         data: {},
         studentIds: [STUDENT_A, STUDENT_B],
@@ -553,6 +556,7 @@ describe('ClassService', () => {
       });
 
       expect(repo.updateWithRoster).toHaveBeenCalledWith({
+        maxStudents: expect.any(Number),
         id: CLASS_ID,
         data: { name: 'Old' },
         studentIds: undefined,
@@ -651,6 +655,7 @@ describe('ClassService', () => {
       });
 
       expect(repo.updateWithRoster).toHaveBeenCalledWith({
+        maxStudents: expect.any(Number),
         id: CLASS_ID,
         data: { description: null, location: null, curriculumId: null },
         studentIds: undefined,
@@ -670,6 +675,7 @@ describe('ClassService', () => {
       });
 
       expect(repo.updateWithRoster).toHaveBeenCalledWith({
+        maxStudents: expect.any(Number),
         id: CLASS_ID,
         data: { tutorId: OTHER_TUTOR_ID },
         studentIds: undefined,
@@ -1284,11 +1290,11 @@ describe('ClassService', () => {
       });
 
       expect(res.lessons[0].theoryUrls).toEqual([{ url: 'a1' }]);
-      // file bài tập gắn ở buổi học được hiện; file bài tập gắn ở bài học (chưa giao) thì ẩn
-      expect(res.lessons[0].exerciseUrls).toEqual([{ url: 'session-ex' }]);
+      // bài tập chỉ mở khi buổi đã COMPLETED (cùng quy tắc với chi tiết buổi và quyền tải file)
+      expect(res.lessons[0].exerciseUrls).toEqual([]);
       expect(res.lessons[1].theoryUrls).toEqual([{ url: 'b1' }]);
       expect(res.theoryCount).toBe(2);
-      expect(res.exerciseCount).toBe(1);
+      expect(res.exerciseCount).toBe(0);
     });
 
     it('is reachable by an enrolled student', async () => {

@@ -48,7 +48,16 @@ export class AttendanceService {
     const records = await this.repo.findBySession({ sessionId });
     const byStudent = new Map(records.map((r) => [r.studentId, r]));
 
-    return roster.map((student) => {
+    // notes and absences are private: non-owners get only their own row / their children's
+    const visible = canActOnOwned({ userId, role }, session.class?.tutorId)
+      ? roster
+      : roster.filter(
+          (student) =>
+            student.id === userId ||
+            (student as { parent?: { id?: string } | null }).parent?.id === userId,
+        );
+
+    return visible.map((student) => {
       const record = byStudent.get(student.id);
       return {
         studentId: student.id,

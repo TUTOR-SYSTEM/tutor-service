@@ -198,7 +198,7 @@ describe('DashboardService', () => {
     it('scopes tuition to the student and counts both overdue and unpaid as owed', async () => {
       const result = await service.getOverview(USER_ID);
 
-      expect(repo.getTuitionSums).toHaveBeenCalledWith('STUDENT_SCOPE', 'OWN_FILTER');
+      expect(repo.getTuitionSums).toHaveBeenCalledWith(null, 'OWN_FILTER');
       expect(result.stats.unpaidTuitionAmount).toBe(450);
     });
   });

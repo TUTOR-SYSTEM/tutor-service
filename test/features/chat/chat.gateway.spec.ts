@@ -299,7 +299,12 @@ describe('ChatGateway', () => {
         messageId: MSG_ID,
       });
 
-      expect(messageService.updateMessageStatus).toHaveBeenCalledWith(MSG_ID, 'READ', CONV_ID);
+      expect(messageService.updateMessageStatus).toHaveBeenCalledWith(
+        MSG_ID,
+        'READ',
+        CONV_ID,
+        USER_ID,
+      );
     });
 
     it('does not broadcast a read receipt when the message is not in the conversation', async () => {

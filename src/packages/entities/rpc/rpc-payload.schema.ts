@@ -29,6 +29,19 @@ import {
   updateTuitionSchema,
 } from '@packages/entities/tuition/tuition.schema';
 import { upsertAttendanceSchema } from '@packages/entities/attendance/attendance.schema';
+import {
+  createSessionSchema,
+  createSessionsSchema,
+  getSessionsSchema,
+  updateSessionSchema,
+} from '@packages/entities/session/session.schema';
+import {
+  createExerciseSchema,
+  getExerciseQuerySchema,
+  gradeExerciseSchema,
+  requestResubmitExerciseSchema,
+  submitExerciseSchema,
+} from '@packages/entities/exercise/exercise.schema';
 
 /**
  * Schemas for the payloads the gateway sends over RMQ (`tutor_queue`). Every RPC handler parses
@@ -186,5 +199,77 @@ export const apiRoutesSaveResultPayloadSchema = z.object({
   data: z.object({
     status: z.enum(['todo', 'pass', 'fail', 'blocked', 'skip']),
     doc: z.record(z.string(), z.unknown()),
+  }),
+});
+
+// session
+export const sessionCreatePayloadSchema = z.object({ ...actor, data: createSessionSchema });
+export const sessionCreateBulkPayloadSchema = z.object({ ...actor, data: createSessionsSchema });
+export const sessionGetAllPayloadSchema = z.object({
+  ...actor,
+  query: getSessionsSchema.prefault({}),
+});
+export const sessionGetByClassPayloadSchema = z.object({ ...actor, classId: uuid });
+export const sessionIdPayloadSchema = z.object({ ...actor, id: uuid });
+export const sessionUpdatePayloadSchema = z.object({
+  ...actor,
+  id: uuid,
+  data: updateSessionSchema,
+});
+
+// exercise
+export const exerciseCreatePayloadSchema = z.object({ ...actor, data: createExerciseSchema });
+export const exerciseGetAllPayloadSchema = z.object({
+  ...actor,
+  query: getExerciseQuerySchema.prefault({}),
+});
+export const exerciseIdPayloadSchema = z.object({ ...actor, id: uuid });
+export const exerciseSubmitPayloadSchema = z.object({
+  ...actor,
+  id: uuid,
+  data: submitExerciseSchema,
+});
+export const exerciseGradePayloadSchema = z.object({
+  ...actor,
+  id: uuid,
+  data: gradeExerciseSchema,
+});
+export const exerciseResubmitPayloadSchema = z.object({
+  ...actor,
+  id: uuid,
+  data: requestResubmitExerciseSchema.prefault({}),
+});
+export const exerciseFileAccessPayloadSchema = z.object({
+  ...actor,
+  key: z.string().max(2048),
+});
+
+// tutor-settings / dashboard / report / course-progress: identity only, `data` stays with the service
+export const actorPayloadSchema = z.looseObject({ ...actor });
+
+// z.object strips unknown keys, so `data` cannot carry e.g. another `tutorId` into the upsert
+export const teachingSettingsPayloadSchema = z.object({
+  ...actor,
+  data: z.object({
+    sessionDurationMinutes: z.number().int().min(1).max(1440),
+    defaultFee: z.number().min(0).max(999_999_999_999),
+    timezone: z.string().max(64),
+    workHoursStart: z.string().max(5),
+    workHoursEnd: z.string().max(5),
+    remindStudents: z.boolean(),
+    allowOnlineBooking: z.boolean(),
+    autoInvoiceMonthly: z.boolean(),
+    breakBetweenSessions: z.boolean(),
+  }),
+});
+export const paymentSettingsPayloadSchema = z.object({
+  ...actor,
+  data: z.object({
+    bankName: z.string().max(100),
+    accountHolder: z.string().max(255),
+    accountNumber: z.string().max(30),
+    branch: z.string().max(255),
+    autoPaymentReminder: z.boolean(),
+    electronicReceipt: z.boolean(),
   }),
 });

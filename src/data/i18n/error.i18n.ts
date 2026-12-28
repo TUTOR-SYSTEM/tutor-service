@@ -150,6 +150,24 @@ export const ERROR_TRANSLATIONS = {
     vi: 'Lớp còn lịch sử học phí, không thể xoá',
     en: 'Class still has tuition records and cannot be deleted',
   },
+  CURRICULUM_CODE_EXISTS: { vi: 'Mã chương trình đã tồn tại', en: 'Curriculum code exists' },
+  CLASS_HAS_COMPLETED_SESSIONS: {
+    vi: 'Lớp đã có buổi học kết thúc, không thể xoá',
+    en: 'Class has completed sessions and cannot be deleted',
+  },
+  SESSION_COMPLETED_STATUS_LOCKED: {
+    vi: 'Buổi học đã kết thúc, không thể đổi trạng thái',
+    en: 'A completed session cannot change status',
+  },
+  SESSION_HAS_RECORDS: {
+    vi: 'Buổi học đã có điểm danh hoặc bài nộp, không thể xoá',
+    en: 'Session has attendance or submitted work and cannot be deleted',
+  },
+  EXERCISE_FILE_REQUIRED: {
+    vi: 'Cần ít nhất một tệp bài làm',
+    en: 'At least one answer file is required',
+  },
+  CHAT_GROUP_FULL: { vi: 'Nhóm đã đủ thành viên', en: 'The group is full' },
   STUDENT_NOT_IN_CLASS: {
     vi: 'Học sinh chưa ghi danh vào lớp này',
     en: 'Student is not enrolled in this class',

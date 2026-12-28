@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nonNullDate } from '../date.schema';
 
 export const classSessionStatusEnum = z.enum([
   'SCHEDULED',
@@ -35,8 +36,8 @@ export const createSessionSchema = z.object({
   sessionNumber: z.coerce.number().int().min(1, 'Session number must be >= 1'),
   theoryUrls: z.array(sessionResourceSchema).max(MAX_FILES).default([]),
   exerciseUrls: z.array(sessionResourceSchema).max(MAX_FILES).default([]),
-  startAt: z.coerce.date({ message: 'Start time must be a valid date' }),
-  endAt: z.coerce.date({ message: 'End time must be a valid date' }),
+  startAt: nonNullDate('Start time must be a valid date'),
+  endAt: nonNullDate('End time must be a valid date'),
   location: z.string().optional(),
   status: classSessionStatusEnum.default('SCHEDULED').optional(),
   note: z.string().optional(),
@@ -79,8 +80,8 @@ export const updateSessionSchema = z.object({
   sessionNumber: z.coerce.number().int().min(1, 'Session number must be >= 1').optional(),
   theoryUrls: z.array(sessionResourceSchema).max(MAX_FILES).optional(),
   exerciseUrls: z.array(sessionResourceSchema).max(MAX_FILES).optional(),
-  startAt: z.coerce.date().optional(),
-  endAt: z.coerce.date().optional(),
+  startAt: nonNullDate().optional(),
+  endAt: nonNullDate().optional(),
   location: z.string().optional(),
   status: classSessionStatusEnum.optional(),
   note: z.string().optional(),

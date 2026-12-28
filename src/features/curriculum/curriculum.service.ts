@@ -52,6 +52,11 @@ export class CurriculumService {
     return newCode;
   }
 
+  private async assertGradeExists(gradesId?: string) {
+    if (gradesId && !(await this.curriculumRepository.gradeExists(gradesId)))
+      throw new NotFoundException(ERROR_MESSAGES.GRADE_NOT_FOUND);
+  }
+
   async createCurriculumService({
     userId,
     createCurriculum,
@@ -69,7 +74,10 @@ export class CurriculumService {
     if (!acting) throw new BadRequestException(ERROR_MESSAGES.USER_NOT_FOUND);
     if (acting.role !== 'TUTOR' && acting.role !== 'ADMIN')
       throw new ForbiddenException(ERROR_MESSAGES.PERMISSION_DENIED);
-    return await this.curriculumRepository.create({ userId, data: createCurriculum });
+    await this.assertGradeExists(createCurriculum.gradesId);
+    const created = await this.curriculumRepository.create({ userId, data: createCurriculum });
+    if (!created) throw new ConflictException(ERROR_MESSAGES.CURRICULUM_CODE_EXISTS);
+    return created;
   }
 
   async getAllCurriculumService({
@@ -150,6 +158,11 @@ export class CurriculumService {
       throw new NotFoundException(ERROR_MESSAGES.CURRICULUM_NOT_FOUND);
     }
 
+    await this.assertGradeExists(data.gradesId);
+    if (data.code && data.code !== existing.code) {
+      if (await this.curriculumRepository.findByCode(data.code))
+        throw new ConflictException(ERROR_MESSAGES.CURRICULUM_CODE_EXISTS);
+    }
     return await this.curriculumRepository.update(id, data);
   }
 

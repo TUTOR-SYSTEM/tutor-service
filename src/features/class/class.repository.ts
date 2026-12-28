@@ -4,6 +4,7 @@ import { PrismaService, isRecordNotFound } from '../../database/prisma.service';
 import { CreateClassDto, GetClassesQueryDto, UpdateClassDto } from '@packages/entities/class';
 import { buildListWhereClause, buildPagination, findIdsByUnaccentSearch } from '@packages/helpers';
 import { toDate } from '@packages/helpers/date.helper';
+import { advisoryLock } from '../../database/advisory-lock';
 
 const ENROLLED_STUDENT_SELECT = {
   id: true,
@@ -59,29 +60,67 @@ export class ClassRepository {
     }
   }
 
+  /**
+   * Reassigning a class moves grading and homework authority with it: open sessions and ungraded
+   * work go to the new tutor, and the old one leaves the class chat. Finished records stay.
+   */
+  private async handOverClass(
+    tx: Prisma.TransactionClient,
+    classId: string,
+    from: string,
+    to: string,
+  ) {
+    await tx.classSession.updateMany({
+      where: { classId, status: { not: 'COMPLETED' } },
+      data: { tutorId: to },
+    });
+    const roster = await tx.classStudent.findMany({
+      where: { classId },
+      select: { studentId: true },
+    });
+    await tx.exercise.updateMany({
+      where: {
+        tutorId: from,
+        status: { not: 'GRADED' },
+        OR: [
+          { session: { classId } },
+          { sessionId: null, studentId: { in: roster.map((r) => r.studentId) } },
+        ],
+      },
+      data: { tutorId: to },
+    });
+    await this.syncClassConversation(tx, classId, { add: [to], remove: [from] });
+  }
+
   async getClassByField({ field, value }: { field: string; value: string }) {
     const fields = ['id', 'name', 'code'];
     if (!fields.includes(field)) return null;
     return this.prisma.class.findFirst({ where: { [field]: value ?? '' } });
   }
 
+  /** Returns null when the name is taken. The lock makes check + insert atomic per name. */
   async create({ data }: { data: CreateClassDto }) {
-    return this.prisma.class.create({
-      data: {
-        name: data.name,
-        code: data.code,
-        subject: data.subject,
-        tuition: data.tuition?.toString(),
-        description: data.description,
-        status: data.status,
-        format: data.format,
-        startTime: toDate(data.startTime),
-        endTime: toDate(data.endTime),
-        location: data.location,
-        curriculumId: data.curriculumId,
-        tutorId: data.tutorId,
-        maxStudents: data.maxStudents ?? 10,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await advisoryLock(tx, `class-name:${data.name}`);
+      if (await tx.class.findFirst({ where: { name: data.name }, select: { id: true } }))
+        return null;
+      return tx.class.create({
+        data: {
+          name: data.name,
+          code: data.code,
+          subject: data.subject,
+          tuition: data.tuition?.toString(),
+          description: data.description,
+          status: data.status,
+          format: data.format,
+          startTime: toDate(data.startTime),
+          endTime: toDate(data.endTime),
+          location: data.location,
+          curriculumId: data.curriculumId,
+          tutorId: data.tutorId,
+          maxStudents: data.maxStudents ?? 10,
+        },
+      });
     });
   }
 
@@ -122,13 +161,24 @@ export class ClassRepository {
     id,
     data,
     studentIds,
+    maxStudents,
   }: {
     id: string;
     data: Omit<UpdateClassDto, 'studentIds'>;
     studentIds?: string[];
+    maxStudents: number;
   }) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // same row lock as addStudents, so a concurrent add cannot slip past the capacity check
+        await tx.$queryRaw`SELECT id FROM classes WHERE id = ${id}::uuid FOR UPDATE`;
+        const rosterSize = studentIds
+          ? studentIds.length
+          : await tx.classStudent.count({ where: { classId: id } });
+        if (rosterSize > maxStudents) return 'full' as const;
+        const previous = data.tutorId
+          ? await tx.class.findUnique({ where: { id }, select: { tutorId: true } })
+          : null;
         const updated = await tx.class.update({ where: { id }, data: this.buildUpdateData(data) });
         if (studentIds) {
           const before = await tx.classStudent.findMany({
@@ -148,8 +198,8 @@ export class ClassRepository {
             remove: before.map((r) => r.studentId).filter((sid) => !kept.has(sid)),
           });
         }
-        if (data.tutorId) {
-          await this.syncClassConversation(tx, id, { add: [data.tutorId], remove: [] });
+        if (data.tutorId && previous && previous.tutorId !== data.tutorId) {
+          await this.handOverClass(tx, id, previous.tutorId, data.tutorId);
         }
         return updated;
       });
@@ -251,6 +301,7 @@ export class ClassRepository {
       this.prisma.class.count({ where }),
       this.prisma.class.findMany({
         where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         take: limitNumber,
         skip: (pageNumber - 1) * limitNumber,
       }),
@@ -374,6 +425,14 @@ export class ClassRepository {
   /** True when any tuition record (any status) still references the class. */
   async hasTuitionHistory({ classId }: { classId: string }) {
     const row = await this.prisma.tuition.findFirst({ where: { classId }, select: { id: true } });
+    return !!row;
+  }
+
+  async hasCompletedSessions({ classId }: { classId: string }) {
+    const row = await this.prisma.classSession.findFirst({
+      where: { classId, status: 'COMPLETED' },
+      select: { id: true },
+    });
     return !!row;
   }
 

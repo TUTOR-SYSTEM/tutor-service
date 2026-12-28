@@ -4,7 +4,9 @@ import { TutorSettingsService } from 'src/features/tutor-settings/tutor-settings
 // regression (TS-19): payment/teaching updates only for TUTOR/ADMIN, fail closed.
 describe('TutorSettingsService role check (TS-19)', () => {
   const repo = { upsert: jest.fn(), upsertPayment: jest.fn() };
-  const service = new TutorSettingsService(repo as never);
+  const users = { getUserRoleById: jest.fn() };
+  const service = new TutorSettingsService(repo as never, users as never);
+  const asRole = (role: unknown) => users.getUserRoleById.mockResolvedValue({ id: 'u', role });
   const payment = {
     bankName: 'B',
     accountHolder: 'H',
@@ -24,18 +26,15 @@ describe('TutorSettingsService role check (TS-19)', () => {
     autoInvoiceMonthly: false,
     breakBetweenSessions: false,
   };
-  const callPayment = (role: unknown) =>
-    (service.updatePaymentSettingsService as (p: unknown) => Promise<unknown>)({
-      userId: 'u',
-      role,
-      data: payment,
-    });
-  const callTeaching = (role: unknown) =>
-    (service.updateTeachingSettingsService as (p: unknown) => Promise<unknown>)({
-      userId: 'u',
-      role,
-      data: teaching,
-    });
+  // the role comes from the users table, never from the payload
+  const callPayment = (role: unknown) => {
+    asRole(role);
+    return service.updatePaymentSettingsService({ userId: 'u', data: payment });
+  };
+  const callTeaching = (role: unknown) => {
+    asRole(role);
+    return service.updateTeachingSettingsService({ userId: 'u', data: teaching });
+  };
 
   beforeEach(() => jest.clearAllMocks());
 

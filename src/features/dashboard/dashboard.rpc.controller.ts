@@ -1,4 +1,7 @@
-import { Controller } from '@nestjs/common';
+import { Controller, UseFilters } from '@nestjs/common';
+import { parseRpcPayload } from '@packages/pipes';
+import { RpcExceptionFilter } from '@packages/filters';
+import { actorPayloadSchema } from '@packages/entities/rpc/rpc-payload.schema';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { DashboardService } from './dashboard.service';
 
@@ -8,11 +11,13 @@ import { DashboardService } from './dashboard.service';
  * `DashboardService` the HTTP controller uses; no business logic lives here.
  */
 @Controller()
+@UseFilters(RpcExceptionFilter)
 export class DashboardRpcController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @MessagePattern('dashboard.overview')
-  overview(@Payload() payload: { userId: string; role?: string | null }) {
+  overview(@Payload() raw: unknown) {
+    const payload = parseRpcPayload(actorPayloadSchema, raw);
     return this.dashboardService.getOverview(payload.userId, payload.role);
   }
 }

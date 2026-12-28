@@ -12,7 +12,7 @@ export const createCurriculumSchema = z.object({
     .regex(/^(?:[A-Z]{3}-\d{3}|[A-Z0-9]{6})$/, {
       message: 'Curriculum code must be like MAT-463 (3 letters, 3 digits) or 6 characters',
     }),
-  grade: z.union([z.string(), z.number()]).transform((value) => Number(value)),
+  grade: z.coerce.number().int().min(1).max(12),
   courseTime: z
     .string({ message: 'Course time must be string ...' })
     .regex(/^\d{4}-\d{4}$/, { message: 'Năm học phải có dạng 2026-2027' }),

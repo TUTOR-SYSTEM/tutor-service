@@ -8,6 +8,7 @@ import {
   UpdateScheduleDto,
 } from '@packages/entities/schedule';
 import { buildListWhereClause, buildPagination } from '@packages/helpers';
+import { classScopeFor } from '@packages/helpers/class-scope.helper';
 
 @Injectable()
 export class ScheduleRepository {
@@ -48,6 +49,7 @@ export class ScheduleRepository {
   // list every schedule across the classes the user owns (tutor) or is enrolled in (student)
   async getAll({
     userId,
+    role,
     query,
   }: {
     userId: string;
@@ -63,7 +65,7 @@ export class ScheduleRepository {
     }) as Prisma.ScheduleWhereInput | undefined;
 
     const accessWhere: Prisma.ScheduleWhereInput = {
-      class: { OR: [{ tutorId: userId }, { students: { some: { studentId: userId } } }] },
+      class: classScopeFor(userId, role),
     };
     const where: Prisma.ScheduleWhereInput = {
       AND: [accessWhere, ...(searchWhere ? [searchWhere] : [])],
@@ -77,7 +79,7 @@ export class ScheduleRepository {
       this.prisma.schedule.findMany({
         where,
         include: { class: { select: { id: true, name: true, code: true, subject: true } } },
-        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
         take: limitNumber,
         skip: (pageNumber - 1) * limitNumber,
       }),

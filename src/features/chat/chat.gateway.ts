@@ -24,6 +24,11 @@ import {
   MESSAGE_RATE_WINDOW_MS,
 } from './chat.schema';
 
+/** How often an idle socket's session is re-checked (a listener sends nothing to trigger it). */
+const SESSION_SWEEP_MS = 30_000;
+/** Non-message events (join, read, presence, typing) per user per rate window. */
+const EVENT_RATE_LIMIT_MAX = 100;
+
 type AuthenticatedSocket = Socket & {
   userId?: string;
   userRole?: string;
@@ -46,17 +51,44 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private readonly sessionTimers = new Map<string, ReturnType<typeof setTimeout>>(); // socketId -> expiry timer
   private readonly onlineUsers = new Map<string, Set<string>>(); // userId -> socketIds (one user, many tabs)
+  private readonly sessionSweeps = new Map<string, ReturnType<typeof setInterval>>(); // socketId -> re-check timer
+  // kept across disconnects, or reconnecting would reset the limit; expired entries are pruned
   private readonly messageWindows = new Map<string, { count: number; windowStart: number }>(); // userId -> message:send window
+  private readonly eventWindows = new Map<string, { count: number; windowStart: number }>();
+  // events can arrive while handleConnection is still authenticating: handlers await this
+  private readonly pendingAuth = new WeakMap<Socket, Promise<void>>();
 
   // fixed-window limit per user (not per socket: opening more sockets must not raise the limit)
-  private allowMessageSend(userId: string, now = Date.now()): boolean {
-    const window = this.messageWindows.get(userId);
+  private allow(
+    windows: Map<string, { count: number; windowStart: number }>,
+    userId: string,
+    max: number,
+    now = Date.now(),
+  ): boolean {
+    const window = windows.get(userId);
     if (!window || now - window.windowStart >= MESSAGE_RATE_WINDOW_MS) {
-      this.messageWindows.set(userId, { count: 1, windowStart: now });
+      if (windows.size > 10_000) {
+        for (const [key, value] of windows) {
+          if (now - value.windowStart >= MESSAGE_RATE_WINDOW_MS) windows.delete(key);
+        }
+      }
+      windows.set(userId, { count: 1, windowStart: now });
       return true;
     }
-    if (window.count >= MESSAGE_RATE_LIMIT_MAX) return false;
+    if (window.count >= max) return false;
     window.count += 1;
+    return true;
+  }
+
+  /** Authenticated, within the event limit, and (unless `session` is false) still logged in. */
+  private async admit(client: AuthenticatedSocket, session = true): Promise<boolean> {
+    await this.pendingAuth.get(client);
+    if (!client.userId) return false;
+    if (!this.allow(this.eventWindows, client.userId, EVENT_RATE_LIMIT_MAX)) return false;
+    if (session && !(await this.isSessionLive(client.userId, client.sessionId))) {
+      client.disconnect();
+      return false;
+    }
     return true;
   }
 
@@ -114,7 +146,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  async handleConnection(client: AuthenticatedSocket) {
+  handleConnection(client: AuthenticatedSocket) {
+    const pending = this.authenticate(client);
+    this.pendingAuth.set(client, pending);
+    return pending;
+  }
+
+  private async authenticate(client: AuthenticatedSocket) {
     try {
       const token =
         client.handshake.auth?.token ||
@@ -153,6 +191,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
 
+      // closed while we were checking: registering it now would leave a ghost "online" user
+      if (client.connected === false) return;
+
       // drop the socket when the access token expires so a long-lived connection can't outlive it
       if (typeof decoded.exp === 'number') {
         const ms = Math.max(decoded.exp * 1000 - Date.now(), 0);
@@ -161,6 +202,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           setTimeout(() => client.disconnect(), Math.min(ms, 2_147_483_647)),
         );
       }
+
+      const sweep = setInterval(() => {
+        void this.isSessionLive(userId, decoded.sid).then((live) => {
+          if (!live) client.disconnect();
+        });
+      }, SESSION_SWEEP_MS);
+      sweep.unref?.();
+      this.sessionSweeps.set(client.id, sweep);
 
       client.userId = userId;
       client.userRole = decoded.role;
@@ -191,13 +240,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       clearTimeout(timer);
       this.sessionTimers.delete(client.id);
     }
+    clearInterval(this.sessionSweeps.get(client.id));
+    this.sessionSweeps.delete(client.id);
     if (client.userId) {
       const sockets = this.onlineUsers.get(client.userId);
       if (!sockets?.delete(client.id)) return; // this socket was never registered as online
       // offline only once the user's last socket is gone
       if (sockets.size === 0) {
         this.onlineUsers.delete(client.userId);
-        this.messageWindows.delete(client.userId);
         void this.emitPresence(client.userId, 'offline');
       }
       this.logger.log(`[WS] User disconnected (${client.id})`);
@@ -209,7 +259,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { conversationId: string; content: string },
   ) {
+    await this.pendingAuth.get(client);
     if (!client.userId) return;
+
+    if (!this.allow(this.messageWindows, client.userId, MESSAGE_RATE_LIMIT_MAX)) {
+      return { event: 'message:error', data: { error: 'Too many messages, slow down' } };
+    }
 
     // a revoked session (logout, password change, deactivation) must not keep sending
     if (!(await this.isSessionLive(client.userId, client.sessionId))) {
@@ -217,9 +272,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { event: 'message:error', data: { error: 'Session expired' } };
     }
 
-    if (!this.allowMessageSend(client.userId)) {
-      return { event: 'message:error', data: { error: 'Too many messages, slow down' } };
-    }
     if (!messageContentSchema.safeParse(data?.content).success) {
       return { event: 'message:error', data: { error: 'Invalid message content' } };
     }
@@ -258,7 +310,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     // Only participants may subscribe to a room, otherwise anyone who learns a conversation id
     // would receive its `message:receive` broadcasts.
-    if (!client.userId || !(await this.isParticipant(data?.conversationId, client.userId))) {
+    if (
+      !(await this.admit(client)) ||
+      !(await this.isParticipant(data?.conversationId, client.userId!))
+    ) {
       return { event: 'conversation:error', data: { error: 'Not a participant' } };
     }
     void client.join(data.conversationId);
@@ -303,8 +358,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { conversationId: string },
   ) {
-    void client.leave(data.conversationId);
-    return { event: 'conversation:left', data: { conversationId: data.conversationId } };
+    const conversationId = data?.conversationId;
+    if (typeof conversationId !== 'string' || !conversationId) return;
+    void client.leave(conversationId);
+    return { event: 'conversation:left', data: { conversationId } };
   }
 
   @SubscribeMessage('typing:start')
@@ -314,6 +371,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     // Only sockets that joined (i.e. passed the participant check) may emit into the room.
     if (!client.userId || !client.rooms.has(data?.conversationId)) return;
+    if (!this.allow(this.eventWindows, client.userId, EVENT_RATE_LIMIT_MAX)) return;
     client.to(data.conversationId).emit('typing:start', {
       userId: client.userId,
       conversationId: data.conversationId,
@@ -326,6 +384,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() data: { conversationId: string },
   ) {
     if (!client.userId || !client.rooms.has(data?.conversationId)) return;
+    if (!this.allow(this.eventWindows, client.userId, EVENT_RATE_LIMIT_MAX)) return;
     client.to(data.conversationId).emit('typing:stop', {
       userId: client.userId,
       conversationId: data.conversationId,
@@ -335,8 +394,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // only the caller's contacts (people they share a conversation with), not every online user
   @SubscribeMessage('user:get-online')
   async handleGetOnlineUsers(@ConnectedSocket() client: AuthenticatedSocket) {
-    if (!client?.userId) return { event: 'user:list-online', data: [] };
-    const contacts = await this.contactIds(client.userId);
+    if (!client || !(await this.admit(client))) return { event: 'user:list-online', data: [] };
+    const contacts = await this.contactIds(client.userId!);
     const onlineUserIds = contacts.filter((id) => this.onlineUsers.has(id));
     return { event: 'user:list-online', data: onlineUserIds };
   }
@@ -346,7 +405,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: { conversationId: string; messageId: string },
   ) {
-    if (!client.userId || !(await this.isParticipant(data?.conversationId, client.userId))) return;
+    if (!(await this.admit(client))) return;
+    const userId = client.userId!;
+    if (!(await this.isParticipant(data?.conversationId, userId))) return;
 
     try {
       // the message must belong to this conversation; otherwise nothing is updated or broadcast
@@ -354,18 +415,19 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         data.messageId,
         'READ',
         data.conversationId,
+        userId,
       );
-      await this.messageService.markConversationAsRead(data.conversationId, client.userId);
+      await this.messageService.markConversationAsRead(data.conversationId, userId);
 
       if (updated) {
         this.server.to(data.conversationId).emit('message:read', {
-          userId: client.userId,
+          userId,
           conversationId: data.conversationId,
           messageId: data.messageId,
         });
       }
     } catch (error) {
-      console.error('[WS] Error marking message as read:', error);
+      this.logger.error(`[WS] Error marking message as read: ${String(error)}`);
     }
   }
 

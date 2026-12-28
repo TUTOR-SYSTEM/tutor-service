@@ -1,3 +1,4 @@
+import { vnMidnight, vnParts } from '@packages/helpers/vn-time.helper';
 import { Injectable } from '@nestjs/common';
 import { ReportRepository } from './report.repository';
 import type {
@@ -46,8 +47,9 @@ export class ReportService {
     const now = new Date();
     const buckets = Array.from({ length: TREND_MONTHS }, (_, i) => {
       const offset = TREND_MONTHS - 1 - i;
-      const from = new Date(now.getFullYear(), now.getMonth() - offset, 1, 0, 0, 0, 0);
-      const to = new Date(now.getFullYear(), now.getMonth() - offset + 1, 0, 23, 59, 59, 999);
+      const { year, month } = vnParts(now);
+      const from = vnMidnight(year, month - offset, 1);
+      const to = new Date(vnMidnight(year, month - offset + 1, 1).getTime() - 1);
       return { from, to };
     });
 
@@ -56,8 +58,8 @@ export class ReportService {
     return buckets.map((bucket, i) => {
       const { present, marked } = results[i];
       const rate = marked > 0 ? Math.round((present / marked) * 100) : 0;
-      const mm = String(bucket.from.getMonth() + 1).padStart(2, '0');
-      return { month: `${mm}/${bucket.from.getFullYear()}`, rate };
+      const { year, month } = vnParts(bucket.from);
+      return { month: `${String(month + 1).padStart(2, '0')}/${year}`, rate };
     });
   }
 

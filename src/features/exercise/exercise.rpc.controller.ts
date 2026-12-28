@@ -1,13 +1,17 @@
-import { Controller } from '@nestjs/common';
+import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
-import type {
-  CreateExerciseDto,
-  getExerciseDto,
-  GradeExerciseDto,
-  RequestResubmitExerciseDto,
-  SubmitExerciseDto,
-} from '@packages/entities/exercise';
 import { ExerciseService } from './exercise.service';
+import { parseRpcPayload } from '@packages/pipes';
+import { RpcExceptionFilter } from '@packages/filters';
+import {
+  exerciseCreatePayloadSchema,
+  exerciseFileAccessPayloadSchema,
+  exerciseGetAllPayloadSchema,
+  exerciseGradePayloadSchema,
+  exerciseIdPayloadSchema,
+  exerciseResubmitPayloadSchema,
+  exerciseSubmitPayloadSchema,
+} from '@packages/entities/rpc/rpc-payload.schema';
 
 /**
  * Message-pattern mirror of `ExerciseController` — reached only by the gateway's `TUTOR_SERVICE`
@@ -15,52 +19,64 @@ import { ExerciseService } from './exercise.service';
  * `ExerciseService` the HTTP controller uses; no business logic lives here.
  */
 @Controller()
+@UseFilters(RpcExceptionFilter)
 export class ExerciseRpcController {
   constructor(private readonly exerciseService: ExerciseService) {}
 
   @MessagePattern('exercise.create')
-  create(@Payload() payload: { userId: string; role?: string; data: CreateExerciseDto }) {
-    return this.exerciseService.createExerciseService(payload);
+  create(@Payload() payload: unknown) {
+    return this.exerciseService.createExerciseService(
+      parseRpcPayload(exerciseCreatePayloadSchema, payload),
+    );
   }
 
   @MessagePattern('exercise.getAll')
-  getAll(@Payload() payload: { userId: string; role?: string; query: getExerciseDto }) {
-    return this.exerciseService.getExercisesService(payload);
+  getAll(@Payload() payload: unknown) {
+    return this.exerciseService.getExercisesService(
+      parseRpcPayload(exerciseGetAllPayloadSchema, payload),
+    );
   }
 
   @MessagePattern('exercise.getById')
-  getById(@Payload() payload: { userId: string; role?: string; id: string }) {
-    return this.exerciseService.getExerciseService(payload);
+  getById(@Payload() payload: unknown) {
+    return this.exerciseService.getExerciseService(
+      parseRpcPayload(exerciseIdPayloadSchema, payload),
+    );
   }
 
   @MessagePattern('exercise.submit')
-  submit(
-    @Payload() payload: { userId: string; role?: string; id: string; data: SubmitExerciseDto },
-  ) {
-    return this.exerciseService.submitExerciseService(payload);
+  submit(@Payload() payload: unknown) {
+    return this.exerciseService.submitExerciseService(
+      parseRpcPayload(exerciseSubmitPayloadSchema, payload),
+    );
+  }
+
+  @MessagePattern('exercise.startGrading')
+  startGrading(@Payload() payload: unknown) {
+    return this.exerciseService.startGradingService(
+      parseRpcPayload(exerciseIdPayloadSchema, payload),
+    );
   }
 
   @MessagePattern('exercise.grade')
-  grade(@Payload() payload: { userId: string; role?: string; id: string; data: GradeExerciseDto }) {
-    return this.exerciseService.gradeExerciseService(payload);
+  grade(@Payload() payload: unknown) {
+    return this.exerciseService.gradeExerciseService(
+      parseRpcPayload(exerciseGradePayloadSchema, payload),
+    );
   }
 
   @MessagePattern('exercise.requestResubmit')
-  requestResubmit(
-    @Payload()
-    payload: {
-      userId: string;
-      role?: string;
-      id: string;
-      data: RequestResubmitExerciseDto;
-    },
-  ) {
-    return this.exerciseService.requestResubmitService(payload);
+  requestResubmit(@Payload() payload: unknown) {
+    return this.exerciseService.requestResubmitService(
+      parseRpcPayload(exerciseResubmitPayloadSchema, payload),
+    );
   }
 
   /** Gateway → kiểm tra quyền tải file trước khi xin presigned URL từ service upload. */
   @MessagePattern('exercise.fileAccess')
-  fileAccess(@Payload() payload: { key: string; userId: string; role?: string | null }) {
-    return this.exerciseService.canAccessFileService(payload);
+  fileAccess(@Payload() payload: unknown) {
+    return this.exerciseService.canAccessFileService(
+      parseRpcPayload(exerciseFileAccessPayloadSchema, payload),
+    );
   }
 }

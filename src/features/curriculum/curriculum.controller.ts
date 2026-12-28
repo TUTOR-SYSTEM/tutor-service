@@ -25,6 +25,9 @@ import { StatusCodes } from 'http-status-codes';
 import {
   type GetCurriculumsQueryDto,
   type CreateCurriculumDto,
+  type UpdateCurriculumDto,
+  createCurriculumSchema,
+  updateCurriculumSchema,
   getCurriculumsQuerySchema,
 } from '@packages/entities';
 import { CurriculumService } from './curriculum.service';
@@ -46,7 +49,11 @@ export class CurriculumController {
   })
   @SwaggerResponse({ status: StatusCodes.CREATED, description: 'Create curriculum code ...' })
   @ApiResponse({ statusCode: StatusCodes.CREATED, message: 'Create curriculum code ...' })
-  @ApiQuery({ name: 'subject', required: false, description: 'Subject name (VN), e.g. Toán → MAT-463' })
+  @ApiQuery({
+    name: 'subject',
+    required: false,
+    description: 'Subject name (VN), e.g. Toán → MAT-463',
+  })
   async getNewCurrriculumCodeController(@Query('subject') subject?: string) {
     return await this.curriculumService.generateNewCodeService(subject);
   }
@@ -71,7 +78,8 @@ export class CurriculumController {
   @SwaggerResponse({ status: StatusCodes.CREATED, description: 'Create curriculum ...' })
   @ApiResponse({ statusCode: StatusCodes.CREATED, message: 'Create curriculum ...' })
   async createCurriculumController(
-    @Body() createCurriculum: CreateCurriculumDto,
+    @Body(new ZodValidationPipe<CreateCurriculumDto>(createCurriculumSchema))
+    createCurriculum: CreateCurriculumDto,
     @CurrentUser() user: Record<string, string>,
   ) {
     return await this.curriculumService.createCurriculumService({
@@ -153,7 +161,8 @@ export class CurriculumController {
   @ApiResponse({ statusCode: StatusCodes.OK, message: 'Update curriculum ...' })
   async updateCurriculumController(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() updateData: CreateCurriculumDto,
+    @Body(new ZodValidationPipe<UpdateCurriculumDto>(updateCurriculumSchema))
+    updateData: UpdateCurriculumDto,
     @CurrentUser() user: Record<string, string>,
   ) {
     return await this.curriculumService.updateCurriculumService({

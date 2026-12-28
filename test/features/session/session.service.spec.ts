@@ -46,6 +46,7 @@ describe('SessionService', () => {
       findExerciseStudentIds: jest.fn().mockResolvedValue([]),
       updateWithHomework: jest.fn().mockResolvedValue(undefined),
       hasSubmittedExercises: jest.fn().mockResolvedValue(false),
+      hasRecords: jest.fn().mockResolvedValue(false),
     };
     // the class row carries its tutor: that is the default session tutor
     classService = {

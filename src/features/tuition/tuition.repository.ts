@@ -8,6 +8,7 @@ import type {
 } from '@packages/entities/tuition';
 import { buildPagination, isAdminRole } from '@packages/helpers';
 import { toDate } from '@packages/helpers/date.helper';
+import { vnToday } from '@packages/helpers/vn-time.helper';
 
 const TUITION_INCLUDE = {
   class: { select: { name: true, code: true } },
@@ -38,8 +39,10 @@ export class TuitionRepository {
   }
 
   private serialize({ class: cls, student, ...tuition }: TuitionWithRelations) {
+    const overdue = tuition.status === 'UNPAID' && !!tuition.dueDate && tuition.dueDate < vnToday();
     return {
       ...tuition,
+      status: overdue ? ('OVERDUE' as const) : tuition.status,
       // decimals are exposed as fixed 2-digit strings, same as the numeric column text
       amount: tuition.amount != null ? tuition.amount.toFixed(2) : '0',
       class: { id: tuition.classId, name: cls.name, code: cls.code },
@@ -52,6 +55,17 @@ export class TuitionRepository {
         avatar: student.avatar,
       },
     };
+  }
+
+  /** OVERDUE is also derived: an UNPAID record whose due date has passed. */
+  private statusWhere(status: GetTuitionsQueryDto['status']): Prisma.TuitionWhereInput {
+    if (status === 'OVERDUE') {
+      return { OR: [{ status }, { status: 'UNPAID', dueDate: { lt: vnToday() } }] };
+    }
+    if (status === 'UNPAID') {
+      return { status, OR: [{ dueDate: null }, { dueDate: { gte: vnToday() } }] };
+    }
+    return { status };
   }
 
   async create(data: CreateTuitionDto) {
@@ -80,7 +94,7 @@ export class TuitionRepository {
   }) {
     const { page, limit, classId, studentId, status } = query;
     const where: Prisma.TuitionWhereInput = {
-      AND: [this.canRead(userId, role), { classId, studentId, status }],
+      AND: [this.canRead(userId, role), { classId, studentId }, this.statusWhere(status)],
     };
 
     const [total, rows] = await Promise.all([
@@ -199,11 +213,15 @@ export class TuitionRepository {
     classId?: string;
   }) {
     // one grouped scan instead of three sequential sum() queries
-    const rows = await this.prisma.tuition.groupBy({
-      by: ['status'],
-      where: { ...(isAdminRole(role) ? {} : { class: { tutorId: userId } }), classId },
-      _sum: { amount: true },
-    });
+    const where = { ...(isAdminRole(role) ? {} : { class: { tutorId: userId } }), classId };
+    const [rows, late] = await Promise.all([
+      this.prisma.tuition.groupBy({ by: ['status'], where, _sum: { amount: true } }),
+      this.prisma.tuition.aggregate({
+        where: { ...where, status: 'UNPAID', dueDate: { lt: vnToday() } },
+        _sum: { amount: true },
+      }),
+    ]);
+    const lateTotal = Number(late._sum.amount ?? 0);
 
     const totalOf = (status: string) =>
       Number(rows.find((r) => r.status === status)?._sum.amount ?? 0);
@@ -211,8 +229,8 @@ export class TuitionRepository {
 
     return {
       totalPaid,
-      totalUnpaid: totalOf('UNPAID'),
-      totalOverdue: totalOf('OVERDUE'),
+      totalUnpaid: totalOf('UNPAID') - lateTotal,
+      totalOverdue: totalOf('OVERDUE') + lateTotal,
       totalRevenue: totalPaid,
     };
   }

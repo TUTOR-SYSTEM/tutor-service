@@ -11,7 +11,7 @@ set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 SERVICE="tutor-service"
-PORT="4001"
+PORT="4002"
 STEP="khởi động"
 
 # CI_LOG=1 (do cd.yaml đặt): in theo dạng GitHub Actions để lỗi hiện ở Annotations
@@ -45,6 +45,18 @@ export SERVICE_IMAGE
 command -v docker >/dev/null || die "Chưa cài docker."
 docker compose version >/dev/null 2>&1 || die "Chưa cài docker compose plugin."
 docker info >/dev/null 2>&1 || die "Không gọi được Docker (daemon tắt hoặc user chưa thuộc nhóm docker)."
+log "Lấy docker.env từ ~/tutor trên VPS"
+# Nguồn mặc định là ~/tutor/docker.env; đặt DOCKER_ENV_SRC để lấy file khác.
+ENV_SRC="${DOCKER_ENV_SRC:-$HOME/tutor/docker.env}"
+if [[ -f "$ENV_SRC" ]]; then
+  if [[ "$(realpath -m "$ENV_SRC")" != "$(realpath -m docker.env)" ]]; then
+    install -m 600 "$ENV_SRC" docker.env
+  fi
+  echo "Đã lấy $ENV_SRC"
+else
+  echo "Không có $ENV_SRC, dùng docker.env đang có trong $PWD."
+fi
+
 [[ -f docker.env ]] || die "Thiếu $PWD/docker.env, tạo file này trên VPS trước."
 docker network inspect tutor-app >/dev/null 2>&1 || die "Chưa có mạng tutor-app, chạy hạ tầng trước."
 
@@ -55,8 +67,8 @@ log "Chạy container mới"
 compose up -d --no-build "$SERVICE"
 
 log "Health check cổng $PORT trong container"
-# Có phản hồi HTTP (khác 5xx) là service đã lắng nghe
-check="fetch('http://127.0.0.1:$PORT/').then(r => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))"
+# GET / là health check công khai: chỉ 200 mới tính là khoẻ
+check="fetch('http://127.0.0.1:$PORT/').then(r => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"
 healthy=0
 for _ in $(seq 1 30); do
   if compose exec -T "$SERVICE" node -e "$check" >/dev/null 2>&1; then

@@ -39,9 +39,9 @@ existing `Class` / `Tuition` models.
 - Unique / index names are explicit: `@@unique([classId, studentId], map: "class_students_unique")`.
 
 ## After editing schema.prisma
-1. `bunx prisma format` then `bun run db:migrate:dev -- --name <change>` to create + apply the
-   migration under `prisma/migrations/` (needs a dev DB; use `bun run db:generate` to just refresh
-   the client).
+1. `bunx prisma format`, `bun run db:generate`, then write the migration with `prisma migrate diff`
+   as described in `.claude/rules/database.md`. Do **not** use `db:migrate:dev` (its shadow DB tries
+   to recreate the user-service tables).
 2. Commit the new migration folder. Other environments run `bun run db:migrate`.
 3. Do NOT hand-edit files in `prisma/migrations/` — they are generated (a hook blocks it).
 4. The DB is shared with `gateway`/`user`/`third-service`, which still use Drizzle: mirror the change in

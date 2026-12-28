@@ -8,7 +8,9 @@ import {
   UpdateSessionDto,
 } from '@packages/entities/session';
 import { buildListWhereClause, buildPagination } from '@packages/helpers';
+import { advisoryLock } from '../../database/advisory-lock';
 import { toDate } from '@packages/helpers/date.helper';
+import { classScopeFor } from '@packages/helpers/class-scope.helper';
 
 type SessionFields = CreateSessionDto | CreateSessionsDto['sessions'][number];
 
@@ -37,25 +39,47 @@ const toSessionData = (item: SessionFields) => ({
 export class SessionRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async numbersTaken(
+    tx: Prisma.TransactionClient,
+    classId: string,
+    numbers: number[],
+  ): Promise<boolean> {
+    await advisoryLock(tx, `session-number:${classId}`);
+    const row = await tx.classSession.findFirst({
+      where: { classId, sessionNumber: { in: numbers } },
+      select: { id: true },
+    });
+    return !!row;
+  }
+
+  /** Returns null when the session number is already used in the class. */
   async create({ data }: { data: CreateSessionDto }) {
-    return this.prisma.classSession.create({
-      data: { ...toSessionData(data), classId: data.classId, sessionNumber: data.sessionNumber },
+    return this.prisma.$transaction(async (tx) => {
+      if (await this.numbersTaken(tx, data.classId, [data.sessionNumber])) return null;
+      return tx.classSession.create({
+        data: { ...toSessionData(data), classId: data.classId, sessionNumber: data.sessionNumber },
+      });
     });
   }
 
   async createMany({ classId, items }: { classId: string; items: CreateSessionsDto['sessions'] }) {
-    return this.prisma.classSession.createManyAndReturn({
-      data: items.map((item) => ({
-        ...toSessionData(item),
-        classId,
-        sessionNumber: item.sessionNumber,
-      })),
+    return this.prisma.$transaction(async (tx) => {
+      const numbers = items.map((item) => item.sessionNumber);
+      if (await this.numbersTaken(tx, classId, numbers)) return null;
+      return tx.classSession.createManyAndReturn({
+        data: items.map((item) => ({
+          ...toSessionData(item),
+          classId,
+          sessionNumber: item.sessionNumber,
+        })),
+      });
     });
   }
 
   // list every session across the classes the user owns (tutor) or is enrolled in (student)
   async getAll({
     userId,
+    role,
     query,
   }: {
     userId: string;
@@ -71,7 +95,7 @@ export class SessionRepository {
     }) as Prisma.ClassSessionWhereInput | undefined;
 
     const accessWhere: Prisma.ClassSessionWhereInput = {
-      class: { OR: [{ tutorId: userId }, { students: { some: { studentId: userId } } }] },
+      class: classScopeFor(userId, role),
     };
     const from = toDate(startDate);
     const to = toDate(endDate);
@@ -198,6 +222,15 @@ export class SessionRepository {
       where: { sessionId, status: { not: 'ASSIGNED' } },
     });
     return count > 0;
+  }
+
+  /** Attendance (cascade-deleted) or submitted work that deleting the session would lose. */
+  async hasRecords({ sessionId }: { sessionId: string }) {
+    const attendance = await this.prisma.attendance.findFirst({
+      where: { sessionId },
+      select: { id: true },
+    });
+    return !!attendance || (await this.hasSubmittedExercises({ sessionId }));
   }
 
   async update({ id, data }: { id: string; data: UpdateSessionDto }) {

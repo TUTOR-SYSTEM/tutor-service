@@ -228,6 +228,10 @@ export class ExerciseService {
     const payload =
       !isStaff && data.issueUrls && data.issueUrls.length > 0 ? { ...data, issueUrls: [] } : data;
 
+    const hasAnswer = (data.exerciseUrls?.length ?? 0) > 0;
+    if (!isStaff && !hasAnswer)
+      throw new BadRequestException(ERROR_MESSAGES.EXERCISE_FILE_REQUIRED);
+
     await this.fileAccess.assertKeysUsable({
       userId,
       role,
@@ -265,16 +269,17 @@ export class ExerciseService {
         if (existing.status === 'ASSIGNED') {
           const submitted = await this.repo.update({
             id: existing.id,
-            data: {
-              exerciseUrls: data.exerciseUrls ?? [],
-              status: 'SUBMITTED',
-              submittedLate:
-                role !== 'TUTOR' && !isAdminRole(role) && (await this.isPastDue(data.sessionId)),
-            },
+            data: hasAnswer
+              ? {
+                  exerciseUrls: data.exerciseUrls ?? [],
+                  status: 'SUBMITTED',
+                  submittedLate: !isStaff && (await this.isPastDue(data.sessionId)),
+                }
+              : { issueUrls: payload.issueUrls ?? [] },
             notStatus: 'GRADED',
           });
           if (!submitted) throw new BadRequestException(ERROR_MESSAGES.EXERCISE_ALREADY_GRADED);
-          await this.notifyTutorOfSubmission({ userId, role, exercise: submitted });
+          if (hasAnswer) await this.notifyTutorOfSubmission({ userId, role, exercise: submitted });
           return this.hideAnswerKey(submitted, { userId, role });
         }
         if (existing.status === 'RESUBMIT') {
@@ -287,9 +292,8 @@ export class ExerciseService {
     const created = await this.repo.create({
       data: {
         ...payload,
-        status: 'SUBMITTED',
-        submittedLate:
-          role !== 'TUTOR' && !isAdminRole(role) && (await this.isPastDue(data.sessionId)),
+        status: hasAnswer ? 'SUBMITTED' : 'ASSIGNED',
+        submittedLate: !isStaff && hasAnswer && (await this.isPastDue(data.sessionId)),
       },
     });
     await this.notifyTutorOfSubmission({ userId, role, exercise: created });
@@ -433,6 +437,38 @@ export class ExerciseService {
     } catch (error) {
       this.logger.warn(`Không gửi được thông báo nộp lại: ${(error as Error).message}`);
     }
+    return updated;
+  }
+
+  // tutor starts grading (SUBMITTED -> GRADING); the student may then delete submitted files
+  async startGradingService({
+    userId,
+    role,
+    id,
+  }: {
+    userId: string;
+    role?: string | null;
+    id: string;
+  }) {
+    this.assertUuid(userId, 'User Id');
+    this.assertUuid(id, 'Exercise Id');
+
+    const found = await this.repo.findById({ id });
+    if (!found) throw new NotFoundException(ERROR_MESSAGES.EXERCISE_NOT_FOUND);
+    if (!this.canGrade({ userId, role }, found.tutorId)) {
+      throw new ForbiddenException(ERROR_MESSAGES.EXERCISE_GRADE_NOT_ALLOWED);
+    }
+    if (found.status === 'GRADING') return found;
+    if (found.status === 'GRADED') {
+      throw new BadRequestException(ERROR_MESSAGES.EXERCISE_ALREADY_GRADED);
+    }
+    // conditional write: a status change that lands after the read above wins
+    const updated = await this.repo.update({
+      id,
+      data: { status: 'GRADING' },
+      onlyStatus: 'SUBMITTED',
+    });
+    if (!updated) throw new BadRequestException(ERROR_MESSAGES.EXERCISE_NOT_SUBMITTED);
     return updated;
   }
 

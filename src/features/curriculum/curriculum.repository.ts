@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService, isRecordNotFound } from '../../database/prisma.service';
 import { type CreateCurriculumDto, UpdateCurriculumDto } from '@packages/entities';
 import { buildPagination, findIdsByUnaccentSearch } from '@packages/helpers';
+import { advisoryLock } from '../../database/advisory-lock';
 
 @Injectable()
 export class CurriculumRepository {
@@ -12,18 +13,27 @@ export class CurriculumRepository {
     return this.prisma.curriculum.findFirst({ where: { code } });
   }
 
+  async gradeExists(id: string) {
+    return !!(await this.prisma.grade.findUnique({ where: { id }, select: { id: true } }));
+  }
+
+  /** Returns null when `code` is taken. The lock makes check + insert atomic per code. */
   async create({ userId, data }: { userId: string; data: CreateCurriculumDto }) {
-    const { subject, code, grade, description, courseTime } = data;
-    return this.prisma.curriculum.create({
-      data: {
-        userId,
-        code,
-        grade: String(grade),
-        subject,
-        gradesId: null,
-        courseTime,
-        description: description ?? null,
-      },
+    const { subject, code, grade, description, courseTime, gradesId } = data;
+    return this.prisma.$transaction(async (tx) => {
+      await advisoryLock(tx, `curriculum-code:${code}`);
+      if (await tx.curriculum.findFirst({ where: { code }, select: { id: true } })) return null;
+      return tx.curriculum.create({
+        data: {
+          userId,
+          code,
+          grade: String(grade),
+          subject,
+          description,
+          gradesId: gradesId ?? null,
+          courseTime,
+        },
+      });
     });
   }
 
@@ -43,9 +53,7 @@ export class CurriculumRepository {
           search,
         })
       : undefined;
-    const where: Prisma.CurriculumWhereInput | undefined = ids
-      ? { id: { in: ids } }
-      : undefined;
+    const where: Prisma.CurriculumWhereInput | undefined = ids ? { id: { in: ids } } : undefined;
 
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
@@ -99,9 +107,14 @@ export class CurriculumRepository {
   }
 
   async update(id: string, data: UpdateCurriculumDto) {
+    // Explicit columns only: spreading the input would let a caller set userId or nested relations.
     const updateData: Prisma.CurriculumUncheckedUpdateInput = {
-      ...data,
+      subject: data.subject,
+      code: data.code,
       grade: data.grade !== undefined ? String(data.grade) : undefined,
+      courseTime: data.courseTime,
+      description: data.description,
+      gradesId: data.gradesId,
     };
     try {
       return await this.prisma.curriculum.update({ where: { id }, data: updateData });

@@ -14,14 +14,17 @@ describe('ApiRoutesService (TS-03)', () => {
     upsertResult: jest.fn().mockResolvedValue({ routeId: 'r' }),
     listResults: jest.fn(),
   };
-  const service = new ApiRoutesService(repo as never, {} as never);
-  const save = (role: unknown, doc: unknown = { note: 'x' }) =>
-    (service.saveResult as (p: unknown) => unknown)({
+  const users = { getUserRoleById: jest.fn() };
+  const service = new ApiRoutesService(repo as never, {} as never, users as never);
+  const asRole = (role: unknown) => users.getUserRoleById.mockResolvedValue({ id: 'u1', role });
+  const save = (role: unknown, doc: unknown = { note: 'x' }) => {
+    asRole(role);
+    return (service.saveResult as (p: unknown) => Promise<unknown>)({
       userId: 'u1',
-      role,
       routeId: 'r1',
       data: { status: 'pass', doc },
     });
+  };
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -49,7 +52,10 @@ describe('ApiRoutesService (TS-03)', () => {
   describe('getCatalog', () => {
     const catalog = { items: [{ id: 1, path: '/a', file: 'src/a.ts', line: 10 }] };
     beforeEach(() => (buildCatalog as jest.Mock).mockResolvedValue(structuredClone(catalog)));
-    const get = (role: unknown) => (service.getCatalog as (p: unknown) => Promise<any>)({ role });
+    const get = (role: unknown) => {
+      asRole(role);
+      return (service.getCatalog as (p: unknown) => Promise<any>)({ userId: 'u1' });
+    };
 
     it.each(['STUDENT', undefined])('strips file/line for role %p', async (role) => {
       const res = await get(role);

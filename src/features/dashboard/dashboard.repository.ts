@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { vnMidnight, vnToday } from '@packages/helpers/vn-time.helper';
 import { PrismaService } from '../../database/prisma.service';
 
 export interface TodayScheduleRow {
@@ -45,7 +46,11 @@ const toScheduleRow = (r: RawScheduleRow): TodayScheduleRow => ({
 
 /** [Jan 1, next Jan 1) bounds on a column — lets Postgres use an index, unlike extract(year). */
 const yearRange = (column: Prisma.Sql, year: number) =>
-  Prisma.sql`${column} >= ${new Date(year, 0, 1)} AND ${column} < ${new Date(year + 1, 0, 1)}`;
+  Prisma.sql`${column} >= ${vnMidnight(year, 0, 1)} AND ${column} < ${vnMidnight(year + 1, 0, 1)}`;
+
+/** Month on a Vietnamese clock of a `timestamp` column (stored as UTC). */
+const vnMonth = (column: Prisma.Sql) =>
+  Prisma.sql`extract(month FROM (${column} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::int`;
 
 const monthMap = (rows: { month: number; total: number }[]) =>
   new Map(rows.map((r) => [Number(r.month), Number(r.total)]));
@@ -149,10 +154,12 @@ export class DashboardRepository {
     toGrade: number;
     graded: number;
   }> {
-    const [row] = await this.prisma.$queryRaw<{ pending: number; toGrade: number; graded: number }[]>`
+    const [row] = await this.prisma.$queryRaw<
+      { pending: number; toGrade: number; graded: number }[]
+    >`
       SELECT
         (count(*) FILTER (WHERE status IN ('ASSIGNED', 'RESUBMIT')))::int AS "pending",
-        (count(*) FILTER (WHERE status = 'SUBMITTED'))::int AS "toGrade",
+        (count(*) FILTER (WHERE status IN ('SUBMITTED', 'GRADING')))::int AS "toGrade",
         (count(*) FILTER (WHERE status = 'GRADED'))::int AS "graded"
       FROM exercises WHERE ${filter}`;
     return {
@@ -242,21 +249,21 @@ export class DashboardRepository {
   /** Per-month newly enrolled students (class_students.createdAt) for a year. */
   async getNewStudentsByMonth(scope: ClassScope, year: number): Promise<Map<number, number>> {
     const rows = await this.prisma.$queryRaw<{ month: number; total: number }[]>`
-      SELECT extract(month FROM created_at)::int AS month,
+      SELECT ${vnMonth(Prisma.sql`created_at`)} AS month,
              count(DISTINCT student_id)::int AS total
       FROM class_students
       WHERE class_id IN (${scope}) AND ${yearRange(Prisma.sql`created_at`, year)}
-      GROUP BY extract(month FROM created_at)`;
+      GROUP BY 1`;
     return monthMap(rows);
   }
 
   /** Per-month newly created classes for a year. */
   async getNewClassesByMonth(scope: ClassScope, year: number): Promise<Map<number, number>> {
     const rows = await this.prisma.$queryRaw<{ month: number; total: number }[]>`
-      SELECT extract(month FROM created_at)::int AS month, count(*)::int AS total
+      SELECT ${vnMonth(Prisma.sql`created_at`)} AS month, count(*)::int AS total
       FROM classes
       WHERE id IN (${scope}) AND ${yearRange(Prisma.sql`created_at`, year)}
-      GROUP BY extract(month FROM created_at)`;
+      GROUP BY 1`;
     return monthMap(rows);
   }
 
@@ -270,16 +277,22 @@ export class DashboardRepository {
     return Number(row?.total ?? 0);
   }
 
-  /** OVERDUE + UNPAID tuition totals in one grouped query (optionally narrowed by `studentFilter`). */
+  /**
+   * OVERDUE + UNPAID totals in one grouped query. An UNPAID record past its due date counts as
+   * OVERDUE. `scope` null = not limited by class (student / parent views).
+   */
   async getTuitionSums(
-    scope: ClassScope,
+    scope: ClassScope | null,
     studentFilter: Prisma.Sql = Prisma.empty,
   ): Promise<Record<'OVERDUE' | 'UNPAID', { total: number; count: number }>> {
+    const inScope = scope ? Prisma.sql`class_id IN (${scope})` : Prisma.sql`TRUE`;
     const rows = await this.prisma.$queryRaw<{ status: string; total: number; count: number }[]>`
-      SELECT status::text AS status, coalesce(sum(amount), 0)::float8 AS total, count(*)::int AS count
+      SELECT CASE WHEN status = 'UNPAID' AND due_date < ${vnToday()} THEN 'OVERDUE'
+                  ELSE status::text END AS status,
+             coalesce(sum(amount), 0)::float8 AS total, count(*)::int AS count
       FROM tuitions
-      WHERE class_id IN (${scope}) AND status IN ('OVERDUE', 'UNPAID') ${studentFilter}
-      GROUP BY status`;
+      WHERE ${inScope} AND status IN ('OVERDUE', 'UNPAID') ${studentFilter}
+      GROUP BY 1`;
     const out = { OVERDUE: { total: 0, count: 0 }, UNPAID: { total: 0, count: 0 } };
     for (const r of rows) {
       if (r.status === 'OVERDUE' || r.status === 'UNPAID')
@@ -291,21 +304,22 @@ export class DashboardRepository {
   /** Per-month PAID revenue for a year. */
   async getMonthlyRevenue(scope: ClassScope, year: number): Promise<Map<number, number>> {
     const rows = await this.prisma.$queryRaw<{ month: number; total: number }[]>`
-      SELECT extract(month FROM paid_date)::int AS month,
+      SELECT ${vnMonth(Prisma.sql`paid_date`)} AS month,
              coalesce(sum(amount), 0)::float8 AS total
       FROM tuitions
       WHERE class_id IN (${scope}) AND status = 'PAID' AND ${yearRange(Prisma.sql`paid_date`, year)}
-      GROUP BY extract(month FROM paid_date)`;
+      GROUP BY 1`;
     return monthMap(rows);
   }
 
   /** Per-month session counts for a year. */
   async getMonthlySessions(scope: ClassScope, year: number): Promise<Map<number, number>> {
     const rows = await this.prisma.$queryRaw<{ month: number; total: number }[]>`
-      SELECT extract(month FROM start_at)::int AS month, count(*)::int AS total
+      SELECT extract(month FROM start_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS month,
+             count(*)::int AS total
       FROM class_sessions
       WHERE class_id IN (${scope}) AND ${yearRange(Prisma.sql`start_at`, year)}
-      GROUP BY extract(month FROM start_at)`;
+      GROUP BY 1`;
     return monthMap(rows);
   }
 }

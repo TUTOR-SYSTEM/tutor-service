@@ -8,10 +8,6 @@ name: tutor
 x-infra-env: &infra-env
   POSTGRES_HOST: postgres
   POSTGRES_PORT: '5432'
-  REDIS_HOST: redis
-  REDIS_PORT: '6379'
-  REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
-  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
   USER_QUEUE: user_queue
   TUTOR_QUEUE: tutor_queue
   THIRD_QUEUE: third_queue
@@ -28,20 +24,29 @@ services:
       args:
         GIT_COMMIT: ${TUTOR_GIT_COMMIT:-unknown}
     restart: unless-stopped
-    env_file: ./docker.env
     environment:
       <<: [*infra-env, *db-env]
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      RPC_ACTOR_SECRET: ${RPC_ACTOR_SECRET:-}
+      RPC_KEY_GATEWAY_TUTOR: ${RPC_KEY_GATEWAY_TUTOR:-}
+      RPC_KEY_TUTOR_THIRD: ${RPC_KEY_TUTOR_THIRD:-}
+      RPC_KEY_TUTOR_USER: ${RPC_KEY_TUTOR_USER:-}
+      SESSION_CHECK_FAIL_OPEN: ${SESSION_CHECK_FAIL_OPEN:-false}
+      EXPOSE_ERROR_STACK: ${EXPOSE_ERROR_STACK:-false}
+      BACKEND_URL: ${BACKEND_URL:-}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: '5672'
       RABBITMQ_USER: tutor_svc
       # Publish through per-target exchanges; the account may not write to amq.default.
       RMQ_EXCHANGES: 'true'
       RABBITMQ_PASSWORD: ${RABBITMQ_TUTOR_PASSWORD:?set RABBITMQ_TUTOR_PASSWORD}
-      PORT: '4001'
+      PORT: '4002'
       # production by default: no stack traces, Swagger off, CORS_ORIGINS required
       NODE_ENV: ${NODE_ENV:-production}
-      # Swagger UI at /api-docs in production; SWAGGER_ENABLED=false in the shell/.env turns it off.
-      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+      # Swagger UI at /api-docs is off in production unless SWAGGER_ENABLED=true.
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
     networks: [app-network]
 
 networks:

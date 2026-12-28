@@ -20,13 +20,13 @@ export class ApiRoutesRpcController {
   @MessagePattern('apiRoutes.getResults')
   getResults(@Payload() payload: unknown) {
     const parsed = parseRpcPayload(apiRoutesGetResultsPayloadSchema, payload);
-    return this.service.getResults({ role: parsed.role ?? undefined });
+    return this.service.getResults({ userId: parsed.userId });
   }
 
   @MessagePattern('apiRoutes.getCatalog')
   getCatalog(@Payload() payload?: unknown) {
     const parsed = parseRpcPayload(apiRoutesCatalogPayloadSchema, payload);
-    return this.service.getCatalog({ role: parsed?.role ?? undefined });
+    return this.service.getCatalog({ userId: parsed?.userId });
   }
 
   @MessagePattern('apiRoutes.saveResult')
@@ -35,7 +35,6 @@ export class ApiRoutesRpcController {
     const data: SaveApiRouteResultDto = parsed.data;
     return this.service.saveResult({
       userId: parsed.userId,
-      role: parsed.role ?? undefined,
       routeId: parsed.routeId,
       data,
     });
