@@ -141,7 +141,7 @@ function main() {
 
   // ── Kiểm tra định dạng/giá trị ───────────────────────────────────────────
   // S-04: one key per service pair; RPC_ACTOR_SECRET only fills in for a pair whose key is unset.
-  for (const key of ['RPC_KEY_GATEWAY_TUTOR', 'RPC_KEY_TUTOR_THIRD', 'RPC_KEY_TUTOR_USER', 'RPC_ACTOR_SECRET']) {
+  for (const key of ['RPC_KEY_GATEWAY_TUTOR', 'RPC_KEY_THIRD_TUTOR', 'RPC_KEY_TUTOR_USER', 'RPC_ACTOR_SECRET']) {
     const value = get(key);
     if (value && value.length < MIN_SECRET_LENGTH) {
       error(key, `quá ngắn (${value.length} ký tự, cần >= ${MIN_SECRET_LENGTH})`);
