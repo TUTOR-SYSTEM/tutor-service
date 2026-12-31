@@ -94,6 +94,7 @@ enum AssignmentStatus {
 enum ExerciseStatus {
   ASSIGNED
   SUBMITTED
+  GRADING
   GRADED
   RESUBMIT
 
@@ -257,6 +258,7 @@ model Class {
   conversations Conversation[]
   notifications Notification[]
 
+  @@index([tutorId], map: "classes_tutor_id_idx")
   @@map("classes")
 }
 
@@ -270,6 +272,7 @@ model ClassStudent {
   student User  @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([classId, studentId], map: "class_students_unique")
+  @@index([studentId], map: "class_students_student_id_idx")
   @@map("class_students")
 }
 
@@ -286,6 +289,7 @@ model Schedule {
 
   class Class @relation(fields: [classId], references: [id], onDelete: Cascade)
 
+  @@index([classId], map: "schedules_class_id_idx")
   @@map("schedules")
 }
 
@@ -322,6 +326,9 @@ model ClassSession {
   attendances Attendance[]
   exercises   Exercise[]
 
+  @@index([classId], map: "class_sessions_class_id_idx")
+  @@index([theoryUrls(ops: JsonbPathOps)], type: Gin, map: "class_sessions_theory_urls_idx")
+  @@index([exerciseUrls(ops: JsonbPathOps)], type: Gin, map: "class_sessions_exercise_urls_idx")
   @@map("class_sessions")
 }
 
@@ -380,6 +387,8 @@ model Lesson {
   legacySessions ClassSession[] @relation("SessionLegacyLesson")
   exercises      Exercise[]
 
+  @@index([theoryUrls(ops: JsonbPathOps)], type: Gin, map: "lessons_theory_urls_idx")
+  @@index([exerciseUrls(ops: JsonbPathOps)], type: Gin, map: "lessons_exercise_urls_idx")
   @@map("lessons")
 }
 
@@ -456,6 +465,7 @@ model Exercise {
   // Đáp án/lời giải gia sư tải lên khi chấm, lưu cùng bài nộp.
   answerKeyUrls Json?         @default("[]") @map("answer_key_urls")
   status       ExerciseStatus @default(SUBMITTED)
+  submittedLate Boolean       @default(false) @map("submitted_late")
   score        Decimal?       @db.Decimal(5, 2)
   comment      String?
   gradedAt     DateTime?      @map("graded_at") @db.Timestamp(6)
@@ -469,6 +479,11 @@ model Exercise {
 
   // one exercise row per (session, student); NULL sessionId rows are not constrained
   @@unique([sessionId, studentId], map: "exercises_session_id_student_id_key")
+  @@index([tutorId], map: "exercises_tutor_id_idx")
+  @@index([studentId], map: "exercises_student_id_idx")
+  @@index([issueUrls(ops: JsonbPathOps)], type: Gin, map: "exercises_issue_urls_idx")
+  @@index([exerciseUrls(ops: JsonbPathOps)], type: Gin, map: "exercises_exercise_urls_idx")
+  @@index([answerKeyUrls(ops: JsonbPathOps)], type: Gin, map: "exercises_answer_key_urls_idx")
   @@map("exercises")
 }
 

@@ -150,6 +150,21 @@ export class ExerciseController {
     });
   }
 
+  @Patch('start-grading/:id')
+  @HttpCode(StatusCodes.OK)
+  @ApiOperation({
+    summary: 'Start grading a submission',
+    description: 'SUBMITTED -> GRADING; the student may then delete their submitted files',
+  })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @SwaggerResponse({ status: StatusCodes.OK, description: 'Grading started' })
+  startGrading(
+    @CurrentUser() user: Record<string, string>,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.exerciseService.startGradingService({ userId: user?.id, role: user?.role, id });
+  }
+
   // todo : tutor asks the student to submit again ...
   @Patch('request-resubmit/:id')
   @HttpCode(StatusCodes.OK)

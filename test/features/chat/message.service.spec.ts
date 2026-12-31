@@ -58,13 +58,13 @@ describe('MessageService', () => {
     it('adds a createdAt cursor when `before` points to an existing message', async () => {
       const cursor = new Date('2026-10-05');
       asParticipant();
-      prisma.message.findUnique.mockResolvedValue({ createdAt: cursor });
+      prisma.message.findFirst.mockResolvedValue({ createdAt: cursor });
       prisma.message.findMany.mockResolvedValue([]);
 
       await service.getMessages(CONVERSATION_ID, USER_ID, 20, MESSAGE_ID);
 
-      expect(prisma.message.findUnique).toHaveBeenCalledWith({
-        where: { id: MESSAGE_ID },
+      expect(prisma.message.findFirst).toHaveBeenCalledWith({
+        where: { id: MESSAGE_ID, conversationId: CONVERSATION_ID },
         select: { createdAt: true },
       });
       expect(prisma.message.findMany).toHaveBeenCalledWith(
@@ -75,17 +75,14 @@ describe('MessageService', () => {
       );
     });
 
-    it('ignores an unknown `before` cursor and still returns the page', async () => {
+    it('rejects a `before` cursor that is not a message of this conversation', async () => {
       asParticipant();
-      prisma.message.findUnique.mockResolvedValue(null); // cursor not found
-      prisma.message.findMany.mockResolvedValue([{ id: 'm1' }]);
+      prisma.message.findFirst.mockResolvedValue(null);
 
-      await expect(service.getMessages(CONVERSATION_ID, USER_ID, 20, MESSAGE_ID)).resolves.toEqual([
-        { id: 'm1' },
-      ]);
-      expect(prisma.message.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { conversationId: CONVERSATION_ID } }),
+      await expect(service.getMessages(CONVERSATION_ID, USER_ID, 20, MESSAGE_ID)).rejects.toThrow(
+        'Message not found',
       );
+      expect(prisma.message.findMany).not.toHaveBeenCalled();
     });
   });
 

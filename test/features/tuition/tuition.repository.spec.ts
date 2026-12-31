@@ -129,7 +129,7 @@ describe('TuitionRepository', () => {
 
       expect(prisma.tuition.count).toHaveBeenCalledWith({
         where: {
-          AND: [READ_ACCESS, { classId: CLASS_ID, studentId: STUDENT_ID, status: 'PAID' }],
+          AND: [READ_ACCESS, { classId: CLASS_ID, studentId: STUDENT_ID }, { status: 'PAID' }],
         },
       });
     });
@@ -270,6 +270,7 @@ describe('TuitionRepository', () => {
   });
 
   describe('getSummary', () => {
+    beforeEach(() => prisma.tuition.aggregate.mockResolvedValue({ _sum: { amount: null } }));
     const group = (status: string, total: string) => ({
       status,
       _sum: { amount: new Prisma.Decimal(total) },

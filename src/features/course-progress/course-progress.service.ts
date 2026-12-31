@@ -6,7 +6,13 @@ import { CourseProgressRepository } from './course-progress.repository';
 export class CourseProgressService {
   constructor(private readonly repository: CourseProgressRepository) {}
 
-  async sync({ userId, data }: { userId: string; data: CourseProgressSnapshot }): Promise<CourseResultsDto> {
+  async sync({
+    userId,
+    data,
+  }: {
+    userId: string;
+    data: CourseProgressSnapshot;
+  }): Promise<CourseResultsDto> {
     await this.repository.saveSnapshot(userId, data);
     return this.repository.getResults(userId);
   }

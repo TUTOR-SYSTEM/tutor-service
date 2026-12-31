@@ -135,8 +135,24 @@ this is now an education / tutoring domain.)
   (teaching/payment get + update) backed by `tutor_settings` / `tutor_payment_settings` (1:1 with
   `users`, keyed by `tutor_id`). It has no HTTP controller — the gateway reaches it over RMQ only.
 - **Exercise status lifecycle**: `ASSIGNED` (created by session completion, not yet submitted) →
-  `SUBMITTED` → `GRADED`; a tutor may set `RESUBMIT` (student re-submits through the submit
-  endpoint, not `create`). Grade rejects `ASSIGNED` rows (`EXERCISE_NOT_SUBMITTED`).
+  `SUBMITTED` → `GRADING` (`exercise.startGrading`, tutor/ADMIN) → `GRADED`; a tutor may set
+  `RESUBMIT` (student re-submits through the submit endpoint, not `create`). Grade rejects
+  `ASSIGNED` rows (`EXERCISE_NOT_SUBMITTED`). "Submitted" in reports = SUBMITTED, GRADING, GRADED.
+- **Completed work is locked**: only ADMIN moves a session out of `COMPLETED`; a session with
+  attendance or submitted work, and a class with completed sessions, cannot be deleted. Class
+  materials expose exercise files of `COMPLETED` sessions only. A tutor change hands open sessions
+  and non-GRADED exercises to the new tutor (`ClassRepository`).
+- **Check-then-insert races**: use `advisoryLock(tx, key)` (`src/database/advisory-lock.ts`) inside
+  `$transaction` and re-check under the lock (session numbers, class name, curriculum code, chat
+  conversations, course sync).
+- **Class-scoped lists** use `classScopeFor` (`@packages/helpers/class-scope.helper`), so PARENT
+  and ADMIN are handled.
+- **Time and money**: day/month boundaries come from `@packages/helpers/vn-time.helper`
+  (Asia/Ho_Chi_Minh, never the process TZ). Tuition `OVERDUE` is derived (UNPAID past `dueDate`);
+  a PAID record always gets a `paidDate`. Clearable dates that must not be null use `nonNullDate`
+  (`@packages/entities/date.schema`).
+- **Chat socket handlers** start with `admit(client)` (waits for auth, per-user event limit,
+  session still live).
 - **Tutor/parent link writes** (`users.tutor_id`, `users.parent_id`): tutor-service does not write them. Class flow calls `UserLinkClient` (`src/features/class/user-link.client.ts`) → user-service `user.linkStudentsToTutor` / `user.releaseStudentParent`, sent as the acting user (signed like the gateway, `src/packages/helpers/user-actor.helper.ts`). user-service derives the tutor from the class row, never from the payload. Do not add direct `users` writes in tutor-service.
 - **RabbitMQ identity per service**: each service connects as its own broker user (`gateway_svc`, `user_svc`, `tutor_svc`, `third_svc`), granted by `docker/rabbitmq/init-acl.mjs`. Never put `RABBITMQ_URL` in a shared compose anchor (gateway's `x-infra-env` merges into every service), set it per service.
 - **`src/features/user/*`** is a deliberate exception too — a read-only lookup (`getUserByField`)

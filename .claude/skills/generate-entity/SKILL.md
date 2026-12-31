@@ -58,5 +58,5 @@ export * from './foo.dto';
 ## Rules
 - Single quotes, trailing commas, 100-char width.
 - Export reused enums as `z.enum([...])` (see `classStatusEnum`, `sessionFormatEnum`). The DB
-  enum lives separately in `schema.ts` as `pgEnum` — keep the value lists in sync.
+  enum lives separately in `prisma/schema.prisma` — keep the value lists in sync.
 - Consumed by controllers via `new ZodValidationPipe<Dto>(schema)` — keep export names stable.

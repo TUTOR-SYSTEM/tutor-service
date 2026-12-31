@@ -16,7 +16,7 @@ describe('ReportService', () => {
     repo = {
       getAllClassIds: jest.fn().mockResolvedValue(['c1', 'c2', 'c3']),
       countActiveClasses: jest.fn().mockResolvedValue(3),
-      getSessionAttendance: jest.fn().mockResolvedValue({ completed: 3, resolved: 4 }),
+      getSessionAttendance: jest.fn().mockResolvedValue({ present: 3, marked: 4 }),
       getGlobalSubmissionStats: jest.fn().mockResolvedValue({ submitted: 1, total: 3 }),
       getClassAggregates: jest.fn().mockResolvedValue(new Map()),
       getMonthlySessionAttendance: jest.fn(),
@@ -46,7 +46,7 @@ describe('ReportService', () => {
     });
 
     it('returns zero rates when there is nothing to resolve (no division by zero)', async () => {
-      repo.getSessionAttendance.mockResolvedValue({ completed: 0, resolved: 0 });
+      repo.getSessionAttendance.mockResolvedValue({ present: 0, marked: 0 });
       repo.getGlobalSubmissionStats.mockResolvedValue({ submitted: 0, total: 0 });
 
       const summary = await service.getSummary();
@@ -79,7 +79,7 @@ describe('ReportService', () => {
   describe('getAttendanceTrend', () => {
     it('returns 6 month points in chronological order with MM/YYYY labels', async () => {
       repo.getMonthlySessionAttendance.mockImplementation(async (buckets: unknown[]) =>
-        buckets.map(() => ({ completed: 1, resolved: 2 })),
+        buckets.map(() => ({ present: 1, marked: 2 })),
       );
 
       const trend = await service.getAttendanceTrend();
@@ -98,7 +98,7 @@ describe('ReportService', () => {
 
     it('reports rate 0 for a month with no resolved sessions', async () => {
       repo.getMonthlySessionAttendance.mockImplementation(async (buckets: unknown[]) =>
-        buckets.map(() => ({ completed: 0, resolved: 0 })),
+        buckets.map(() => ({ present: 0, marked: 0 })),
       );
 
       const trend = await service.getAttendanceTrend();
@@ -108,7 +108,7 @@ describe('ReportService', () => {
 
     it('rounds the per-month rate', async () => {
       repo.getMonthlySessionAttendance.mockImplementation(async (buckets: unknown[]) =>
-        buckets.map(() => ({ completed: 2, resolved: 3 })),
+        buckets.map(() => ({ present: 2, marked: 3 })),
       );
 
       const trend = await service.getAttendanceTrend();

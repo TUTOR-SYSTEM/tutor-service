@@ -540,6 +540,7 @@ describe('ConversationService', () => {
       });
       expect(prisma.conversationParticipant.createMany).toHaveBeenCalledWith({
         data: [USER_ID, OTHER_ID, THIRD_ID].map((userId) => ({ conversationId: CONV_ID, userId })),
+        skipDuplicates: true,
       });
     });
   });
@@ -559,6 +560,7 @@ describe('ConversationService', () => {
 
       expect(prisma.conversationParticipant.createMany).toHaveBeenCalledWith({
         data: [OTHER_ID, USER_ID].map((userId) => ({ conversationId: CONV_ID, userId })),
+        skipDuplicates: true,
       });
     });
 
@@ -789,7 +791,9 @@ describe('ConversationService', () => {
       const result = await service.getChatableUsers(USER_ID);
 
       expect(prisma.user.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isActive: true, id: { not: USER_ID } } }),
+        expect.objectContaining({
+          where: expect.objectContaining({ isActive: true, id: { not: USER_ID } }),
+        }),
       );
       expect(result.map((u) => [u.id, u.hasConversation])).toEqual([
         [OTHER_ID, true],
@@ -800,42 +804,31 @@ describe('ConversationService', () => {
     it('treats the caller’s null role as STUDENT when choosing the list', async () => {
       caller(null);
       prisma.classStudent.findMany.mockResolvedValue([]);
-      prisma.user.findMany.mockResolvedValue([person(OTHER_ID, 'ADMIN')]);
 
-      await service.getChatableUsers(USER_ID);
-
-      expect(prisma.user.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { role: 'ADMIN', id: { not: USER_ID } } }),
-      );
+      await expect(service.getChatableUsers(USER_ID)).resolves.toEqual([]);
+      expect(prisma.classStudent.findMany).toHaveBeenCalled();
     });
 
-    it('lists classmates, tutors and admins for a STUDENT, without self or duplicates', async () => {
+    it('lists classmates and tutors (no admins) for a STUDENT, without self or duplicates', async () => {
       caller('STUDENT');
       prisma.classStudent.findMany.mockResolvedValue([{ classId: CLASS_ID }]);
-      lists((where) => {
-        if ('classEnrollments' in where) return [person(USER_ID), person(OTHER_ID)];
-        if ('classesTaught' in where) return [person(THIRD_ID, 'TUTOR')];
-        return [person(THIRD_ID, 'TUTOR'), person('77777777-7777-4777-8777-777777777777', 'ADMIN')];
-      });
+      lists((where) =>
+        'classEnrollments' in where
+          ? [person(USER_ID), person(OTHER_ID)]
+          : [person(THIRD_ID, 'TUTOR')],
+      );
 
       const result = await service.getChatableUsers(USER_ID);
 
-      expect(result.map((u) => u.id)).toEqual([
-        OTHER_ID,
-        THIRD_ID,
-        '77777777-7777-4777-8777-777777777777',
-      ]);
+      expect(result.map((u) => u.id)).toEqual([OTHER_ID, THIRD_ID]);
     });
 
-    it('lists only other admins for a STUDENT with no classes', async () => {
+    it('lists nobody for a STUDENT with no classes (cannot DM admins)', async () => {
       caller('STUDENT');
       prisma.classStudent.findMany.mockResolvedValue([]);
-      prisma.user.findMany.mockResolvedValue([person(OTHER_ID, 'ADMIN')]);
 
-      const result = await service.getChatableUsers(USER_ID);
-
-      expect(result.map((u) => u.id)).toEqual([OTHER_ID]);
-      expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+      await expect(service.getChatableUsers(USER_ID)).resolves.toEqual([]);
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
     });
 
     it('lists students and parents for a TUTOR, deduplicated, without admins (S15)', async () => {
@@ -868,26 +861,21 @@ describe('ConversationService', () => {
       );
     });
 
-    it('lists tutors and admins for a PARENT whose children are enrolled', async () => {
+    it('lists tutors (no admins) for a PARENT whose children are enrolled', async () => {
       caller('PARENT');
       prisma.class.findMany.mockResolvedValue([{ id: CLASS_ID }]);
-      lists((where) =>
-        'classesTaught' in where ? [person(OTHER_ID, 'TUTOR')] : [person(THIRD_ID, 'ADMIN')],
-      );
-
-      const result = await service.getChatableUsers(USER_ID);
-
-      expect(result.map((u) => u.id)).toEqual([OTHER_ID, THIRD_ID]);
-    });
-
-    it('lists only other admins for a PARENT whose children have no classes', async () => {
-      caller('PARENT');
-      prisma.class.findMany.mockResolvedValue([]);
-      prisma.user.findMany.mockResolvedValue([person(OTHER_ID, 'ADMIN')]);
+      prisma.user.findMany.mockResolvedValue([person(OTHER_ID, 'TUTOR')]);
 
       const result = await service.getChatableUsers(USER_ID);
 
       expect(result.map((u) => u.id)).toEqual([OTHER_ID]);
+    });
+
+    it('lists nobody for a PARENT whose children have no classes', async () => {
+      caller('PARENT');
+      prisma.class.findMany.mockResolvedValue([]);
+
+      await expect(service.getChatableUsers(USER_ID)).resolves.toEqual([]);
     });
 
     it('lists a user who is both a tutor and an admin only once for a PARENT', async () => {

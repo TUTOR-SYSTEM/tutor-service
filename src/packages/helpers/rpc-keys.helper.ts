@@ -23,8 +23,8 @@ export const LEGACY_RPC_KEY_ENV = 'RPC_ACTOR_SECRET';
 const PAIR_KEY_ENV: Readonly<Record<string, string>> = {
   'gateway|user': 'RPC_KEY_GATEWAY_USER',
   'gateway|tutor': 'RPC_KEY_GATEWAY_TUTOR',
-  'gateway|third': 'RPC_KEY_GATEWAY_THIRD',
-  'tutor|third': 'RPC_KEY_TUTOR_THIRD',
+  'gateway|third': 'RPC_KEY_THIRD_GATEWAY',
+  'tutor|third': 'RPC_KEY_THIRD_TUTOR',
   'tutor|user': 'RPC_KEY_TUTOR_USER',
   'third|user': 'RPC_KEY_THIRD_USER',
 };
@@ -103,6 +103,10 @@ export function assertRpcKeys(self: RpcService, env: EnvLike = process.env): str
     const length = (readKey(env, name) ?? '').length;
     if (length < MIN_RPC_KEY_LENGTH) {
       throw new Error(`${name} must be at least ${MIN_RPC_KEY_LENGTH} characters (got ${length})`);
+    }
+    // The sample value of a template is public: anyone could sign with it.
+    if (env.NODE_ENV === 'production' && /replace-with|change[_-]?me/i.test(readKey(env, name)!)) {
+      throw new Error(`${name} is still a placeholder value`);
     }
   }
   return rpcSecretsFor(self, env);

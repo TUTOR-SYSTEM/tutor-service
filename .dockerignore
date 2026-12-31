@@ -10,3 +10,7 @@ coverage
 *.md
 Dockerfile
 .dockerignore
+*.env
+docker.env*
+coverage-report.txt
+report.html

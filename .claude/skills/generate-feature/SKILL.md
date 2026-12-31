@@ -27,7 +27,7 @@ If fields are unclear, propose a sensible set and confirm before writing files.
 This is the orchestrator. Build a feature by applying the focused per-layer skills in
 dependency order (each depends on the one above):
 
-1. **generate-db-table** — add the `pgTable`/`pgEnum` to `schema.ts`, generate migration (if a new domain).
+1. **generate-db-table** — add the model/enum to `prisma/schema.prisma`, generate migration (if a new domain).
 2. **generate-entity** — Zod schema + DTOs under `src/packages/entities/{name}/`.
 3. **generate-repository** — Prisma data access.
 4. **generate-service** — business logic + validation.

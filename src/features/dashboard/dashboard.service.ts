@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ERROR_MESSAGES } from 'src/data/constants';
+import { vnMidnight, vnParts } from '@packages/helpers/vn-time.helper';
 import { checkUuidValid } from '@packages/helpers';
 import {
   DashboardRepository,
@@ -50,6 +51,7 @@ export interface DashboardOverview {
 
 @Injectable()
 export class DashboardService {
+  private readonly logger = new Logger(DashboardService.name);
   constructor(
     private readonly repo: DashboardRepository,
     private readonly userService: UserService,
@@ -64,29 +66,10 @@ export class DashboardService {
         { userId: string; query: { page: number; limit: number } }
       >('notification.getAll', { userId, query: { page: 1, limit: 5 } }, 5000, 0);
       return Array.isArray(res?.data) ? res.data : [];
-    } catch {
+    } catch (error) {
+      this.logger.warn(`notification.getAll failed: ${(error as Error).message}`);
       return [];
     }
-  }
-
-  private startOfDay(d: Date) {
-    const x = new Date(d);
-    x.setHours(0, 0, 0, 0);
-    return x;
-  }
-
-  private endOfDay(d: Date) {
-    const x = new Date(d);
-    x.setHours(23, 59, 59, 999);
-    return x;
-  }
-
-  // Monday as the first day of the week
-  private startOfWeek(d: Date) {
-    const x = this.startOfDay(d);
-    const day = (x.getDay() + 6) % 7; // 0 = Monday
-    x.setDate(x.getDate() - day);
-    return x;
   }
 
   // `role` is the JWT role the gateway forwards; the DB lookup only runs when a caller omits it
@@ -129,13 +112,15 @@ export class DashboardService {
     const showRevenue = isAdmin || isTutor;
 
     const now = new Date();
-    const weekStart = this.startOfWeek(now);
-    const weekEnd = this.endOfDay(new Date(weekStart.getTime() + 6 * 86_400_000));
-    const dayStart = this.startOfDay(now);
-    const dayEnd = this.endOfDay(now);
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    const year = now.getFullYear();
+    const { year, month, day, weekday } = vnParts(now);
+    const endBefore = (next: Date) => new Date(next.getTime() - 1);
+    // Monday as the first day of the week
+    const weekStart = vnMidnight(year, month, day - weekday);
+    const weekEnd = endBefore(vnMidnight(year, month, day - weekday + 7));
+    const dayStart = vnMidnight(year, month, day);
+    const dayEnd = endBefore(vnMidnight(year, month, day + 1));
+    const monthStart = vnMidnight(year, month, 1);
+    const monthEnd = endBefore(vnMidnight(year, month + 1, 1));
 
     const [
       classesCount,
@@ -171,7 +156,7 @@ export class DashboardService {
         ? this.repo.getNewStudentsByMonth(scope, year)
         : Promise.resolve(new Map<number, number>()),
       this.repo.getNewClassesByMonth(scope, year),
-      this.repo.getTuitionSums(scope, tuitionFilter),
+      this.repo.getTuitionSums(isStudent || isParent ? null : scope, tuitionFilter),
       this.repo.getExerciseStats(exerciseFilter),
       isAdmin ? this.repo.getUserStats(monthStart) : Promise.resolve(null),
       isParent ? this.repo.countChildren(userId) : Promise.resolve(0),

@@ -35,33 +35,38 @@ export class ReportRepository {
     return rows.map((r) => r.id);
   }
 
-  /** Global session attendance proxy: COMPLETED / (COMPLETED + CANCELLED), optionally bounded by [from, to]. */
-  async getSessionAttendance(
-    from?: Date,
-    to?: Date,
-  ): Promise<{ completed: number; resolved: number }> {
-    const startAt: Prisma.DateTimeFilter = { ...(from && { gte: from }), ...(to && { lte: to }) };
-    const [completed, cancelled] = await Promise.all([
-      this.prisma.classSession.count({ where: { startAt, status: 'COMPLETED' } }),
-      this.prisma.classSession.count({ where: { startAt, status: 'CANCELLED' } }),
+  /**
+   * Attendance = present marks / all marks, for sessions starting in the range. Cancelled sessions
+   * are ignored even when they have marks.
+   */
+  async getSessionAttendance(from?: Date, to?: Date): Promise<{ present: number; marked: number }> {
+    const where: Prisma.AttendanceWhereInput = {
+      session: {
+        startAt: { ...(from && { gte: from }), ...(to && { lte: to }) },
+        status: { not: 'CANCELLED' },
+      },
+    };
+    const [present, marked] = await Promise.all([
+      this.prisma.attendance.count({ where: { ...where, present: true } }),
+      this.prisma.attendance.count({ where }),
     ]);
-    return { completed, resolved: completed + cancelled };
+    return { present, marked };
   }
 
   /** Per-month session attendance for the given month buckets (each [from, to)). */
   async getMonthlySessionAttendance(
     buckets: { from: Date; to: Date }[],
-  ): Promise<{ completed: number; resolved: number }[]> {
+  ): Promise<{ present: number; marked: number }[]> {
     return Promise.all(buckets.map((b) => this.getSessionAttendance(b.from, b.to)));
   }
 
   /** Overall exercise submission rate across every exercise row. */
   async getGlobalSubmissionStats(): Promise<{ submitted: number; total: number }> {
-    const [total, resubmit] = await Promise.all([
+    const [total, submitted] = await Promise.all([
       this.prisma.exercise.count(),
-      this.prisma.exercise.count({ where: { status: 'RESUBMIT' } }),
+      this.prisma.exercise.count({ where: { status: { in: ['SUBMITTED', 'GRADING', 'GRADED'] } } }),
     ]);
-    return { submitted: total - resubmit, total };
+    return { submitted, total };
   }
 
   async getClassesTotal(search?: string): Promise<number> {
@@ -105,18 +110,21 @@ export class ReportRepository {
     const result = new Map<string, ClassAggregate>();
     if (classIds.length === 0) return result;
 
-    const [studentCounts, sessionAgg, doneLessonRows, classCurricula, exerciseAgg] =
+    const [studentCounts, attendanceAgg, doneLessonRows, classCurricula, exerciseAgg] =
       await Promise.all([
         this.prisma.classStudent.groupBy({
           by: ['classId'],
           where: { classId: { in: classIds } },
           _count: { _all: true },
         }),
-        this.prisma.classSession.groupBy({
-          by: ['classId', 'status'],
-          where: { classId: { in: classIds } },
-          _count: { _all: true },
-        }),
+        this.prisma.$queryRaw<{ classId: string; present: number; marked: number }[]>`
+          SELECT s.class_id AS "classId",
+                 count(*)::int AS marked,
+                 (count(*) FILTER (WHERE a.present))::int AS present
+          FROM attendances a
+          INNER JOIN class_sessions s ON a.session_id = s.id
+          WHERE s.class_id IN (${uuidList(classIds)}) AND s.status <> 'CANCELLED'
+          GROUP BY s.class_id`,
         // distinct (class, lesson) pairs of completed sessions — nulls are not lessons
         this.prisma.classSession.findMany({
           where: { classId: { in: classIds }, status: 'COMPLETED', lessonId: { not: null } },
@@ -137,7 +145,7 @@ export class ReportRepository {
         >`
           SELECT s.class_id AS "classId",
                  count(*)::int AS total,
-                 (count(*) FILTER (WHERE e.status <> 'RESUBMIT'))::int AS submitted,
+                 (count(*) FILTER (WHERE e.status IN ('SUBMITTED', 'GRADING', 'GRADED')))::int AS submitted,
                  avg(e.score) AS "averageScore"
           FROM exercises e
           INNER JOIN class_sessions s ON e.session_id = s.id
@@ -162,13 +170,7 @@ export class ReportRepository {
     const studentCountMap = new Map(studentCounts.map((s) => [s.classId, s._count._all]));
     const exerciseAggMap = new Map(exerciseAgg.map((e) => [e.classId, e]));
 
-    const sessionAggMap = new Map<string, { completed: number; resolved: number }>();
-    for (const row of sessionAgg) {
-      const agg = sessionAggMap.get(row.classId) ?? { completed: 0, resolved: 0 };
-      if (row.status === 'COMPLETED') agg.completed += row._count._all;
-      if (row.status === 'COMPLETED' || row.status === 'CANCELLED') agg.resolved += row._count._all;
-      sessionAggMap.set(row.classId, agg);
-    }
+    const attendanceMap = new Map(attendanceAgg.map((a) => [a.classId, a]));
 
     const doneLessonsMap = new Map<string, number>();
     for (const row of doneLessonRows) {
@@ -176,10 +178,10 @@ export class ReportRepository {
     }
 
     for (const classId of classIds) {
-      const session = sessionAggMap.get(classId);
+      const attendance = attendanceMap.get(classId);
       const attendanceRate =
-        session && session.resolved > 0
-          ? Math.round((session.completed / session.resolved) * 100)
+        attendance && attendance.marked > 0
+          ? Math.round((attendance.present / attendance.marked) * 100)
           : 0;
 
       const curriculumId = curriculumByClass.get(classId) ?? null;

@@ -4,14 +4,14 @@
  * login → class → curriculum → chapter → lesson → session → exercise
  *
  * Usage: bun scripts/seed-edu-flow.ts
- * Requires the dev server to be running (port 4001).
+ * Requires the dev server to be running (port 4002).
  */
 import 'dotenv/config';
 import './_guard-not-production';
 import { requireSeedPassword } from './_seed-password';
 import { createPrisma } from './lib/prisma';
 
-const BASE = 'http://localhost:4001';
+const BASE = 'http://localhost:4002';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 const TUTOR_EMAIL = 'dang04223@gmail.com';

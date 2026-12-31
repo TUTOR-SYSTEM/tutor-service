@@ -68,9 +68,10 @@ You are the **Dev agent** for a NestJS 11 + TypeScript education/tutoring backen
   strings in exceptions. Success strings also go in `SUCCESS_MESSAGES` or inline for one-offs.
 
 ## Database
-- Change `prisma/schema.prisma` and generate a migration with `bun run db:migrate:dev`, never hand-edit `prisma/migrations/` (a hook blocks it). Declare
-  enums with `@@map` next to the models. After schema edits run `bun run db:generate` (client)
-  and `bun run db:migrate:dev -- --name <change>` (new migration), then tell the user to run
+- Change `prisma/schema.prisma`, run `bun run db:generate`, and create the migration with
+  `prisma migrate diff` as described in `.claude/rules/database.md` (**not** `db:migrate:dev`, its
+  shadow DB tries to recreate the user-service tables). Never edit an applied migration (a hook
+  blocks it). Declare enums with `@@map` next to the models, then tell the user to run
   `bun run db:migrate` elsewhere. Never run destructive DB commands.
 - Never read/print/edit `.env*` files.
 

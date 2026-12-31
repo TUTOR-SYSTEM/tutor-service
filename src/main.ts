@@ -19,13 +19,15 @@ import {
 import { RmqProducer } from './features/rabbitmq/rmq.producer';
 import { resolveCorsOrigins } from '@packages/helpers/cors.helper';
 import { isSwaggerEnabled } from '@packages/helpers/swagger.helper';
-import { assertRpcKeys, rpcSecretsOfPeers } from '@packages/helpers/rpc-keys.helper';
+import { assertRpcKeys, rpcSecretFor, rpcSecretsOfPeers } from '@packages/helpers/rpc-keys.helper';
 import { rmqServer } from './features/rabbitmq/rmq-exchange';
 
 async function bootstrap() {
   // tutor-service verifies the identity gateway seals (RPC_KEY_GATEWAY_TUTOR) and seals/signs for
   // user and third with its own pair keys. Boot fails when no valid key is configured (F-27).
   assertRpcKeys('tutor');
+  // one missing pair key would boot fine and then refuse every message of that peer
+  for (const peer of ['gateway', 'third', 'user'] as const) rpcSecretFor('tutor', peer);
   const app = await NestFactory.create(AppModule, {
     logger: ['error', 'warn', 'log', 'debug', 'verbose'],
   });
@@ -127,7 +129,7 @@ async function bootstrap() {
     'Bootstrap',
   );
 
-  const port = process.env.PORT ?? 4001;
+  const port = process.env.PORT ?? 4002;
   await app.listen(port);
   Logger.log(`[TUTOR] listening on port ${port}`, 'Bootstrap');
 }

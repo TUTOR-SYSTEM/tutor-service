@@ -76,6 +76,9 @@ function sealAndSign<T>(message: T, pattern: string): T {
 
 const SERVICE_NAME = 'tutor-service';
 
+/** Calls that must not be repeated: any failure may still have executed on the responder. */
+const NON_IDEMPOTENT_PATTERNS = new Set(['notification.create', 'redis.incr', 'redis.incrSet']);
+
 /**
  * Wraps the payload in an `RmqRecord` so the trace headers ride as AMQP message headers
  * (`properties.headers`) instead of changing the payload any `@Payload()` handler receives.
@@ -185,24 +188,44 @@ export class RmqProducer implements OnModuleDestroy {
         );
       } catch (error: unknown) {
         const isTimeout = error instanceof Error && error.name === 'TimeoutError';
-        const errorMessage = error instanceof Error ? error.message : JSON.stringify(error);
+        const errorMessage = (
+          error instanceof Error ? error.message : JSON.stringify(error)
+        ).replace(/(amqps?:\/\/)[^@\s/]+@/g, '$1***@');
 
         this.logger.warn(
           `[SEND-ATTEMPT-FAILED] ${pattern} correlationId=${correlationId} traceId=${traceId} attempt=${attempt} isTimeout=${isTimeout} error=${errorMessage}`,
         );
 
-        if (attempt === maxRetries + 1) {
+        // a responder business error (it carries a statusCode) is deterministic
+        const isRpcBusinessError =
+          typeof error === 'object' &&
+          error !== null &&
+          !(error instanceof Error) &&
+          typeof (error as { statusCode?: unknown }).statusCode === 'number';
+
+        if (
+          attempt === maxRetries + 1 ||
+          isRpcBusinessError ||
+          NON_IDEMPOTENT_PATTERNS.has(pattern)
+        ) {
           const payload = toRpcErrorPayload(error);
+          const status = isTimeout
+            ? HttpStatus.GATEWAY_TIMEOUT
+            : (payload.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR);
+          // 5xx / connection errors carry internals (broker URL, SQL): they stay in the log above
+          const isServerError = status >= 500;
           throw new HttpException(
             {
-              message: payload.message ?? 'Message queue service unavailable',
-              errors: payload.errors,
+              message: isServerError
+                ? isTimeout
+                  ? 'UPSTREAM_TIMEOUT'
+                  : 'INTERNAL_SERVER_ERROR'
+                : (payload.message ?? 'SERVICE_UNAVAILABLE'),
+              errors: isServerError ? undefined : payload.errors,
               serviceName: payload.serviceName,
               isTimeout,
             },
-            isTimeout
-              ? HttpStatus.GATEWAY_TIMEOUT
-              : (payload.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR),
+            status,
           );
         }
 

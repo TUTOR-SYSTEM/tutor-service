@@ -12,7 +12,7 @@ import {
   GetSessionsQueryDto,
   UpdateSessionDto,
 } from '@packages/entities/session';
-import { canActOnOwned, checkUuidValid } from '@packages/helpers';
+import { canActOnOwned, checkUuidValid, isAdminRole } from '@packages/helpers';
 import { SessionRepository } from './session.repository';
 import { ClassService } from '../class/class.service';
 import { LessonService } from '../lesson/lesson.service';
@@ -205,6 +205,8 @@ export class SessionService {
       tutorId: data.tutorId,
     });
     const created = await this.repo.create({ data: { ...data, ...refs } });
+    if (!created) throw new ConflictException(ERROR_MESSAGES.SESSION_NUMBER_DUPLICATE);
+    await this.assignHomeworkOnCreate(role, created);
     const when = formatVn(created?.startAt ?? data.startAt);
     await this.notifyClassStudents({
       userId,
@@ -265,6 +267,8 @@ export class SessionService {
       })),
     );
     const created = await this.repo.createMany({ classId: data.classId, items });
+    if (!created) throw new ConflictException(ERROR_MESSAGES.SESSION_NUMBER_DUPLICATE);
+    for (const session of created) await this.assignHomeworkOnCreate(role, session);
     if (items.length === 1) {
       const [only] = items;
       const when = formatVn(only.startAt);
@@ -366,7 +370,15 @@ export class SessionService {
     data: UpdateSessionDto;
   }) {
     const { session: current, classData } = await this.loadOwnedSession({ userId, role, id });
-    const completing = data.status === 'COMPLETED' && current.status !== 'COMPLETED';
+    // leaving COMPLETED would unlock delete and attendance edits, so only ADMIN may do it
+    if (current.status === 'COMPLETED' && data.status && data.status !== 'COMPLETED') {
+      if (!isAdminRole(role))
+        throw new ConflictException(ERROR_MESSAGES.SESSION_COMPLETED_STATUS_LOCKED);
+    }
+    // completing, or changing the exercise files of an already completed session
+    const completing =
+      (data.status ?? current.status) === 'COMPLETED' &&
+      (current.status !== 'COMPLETED' || data.exerciseUrls !== undefined);
 
     // Every check runs (reads only) BEFORE the first write: time bounds, sessionNumber, the
     // session tutor, and the homework roster. Completing the session then writes the status and
@@ -387,7 +399,8 @@ export class SessionService {
       role,
       id,
       classId: current.classId,
-      tutorId: next.tutorId,
+      // homework belongs to whoever teaches the class now
+      tutorId: classData.tutorId,
       title: data.title ?? current.title,
       sessionNumber: data.sessionNumber ?? current.sessionNumber,
       exerciseUrls: data.exerciseUrls ?? current.exerciseUrls,
@@ -402,8 +415,8 @@ export class SessionService {
           id,
           data: next.data,
           homework:
-            newStudentIds.length > 0 && next.tutorId
-              ? { tutorId: next.tutorId, studentIds: newStudentIds }
+            newStudentIds.length > 0
+              ? { tutorId: classData.tutorId, studentIds: newStudentIds }
               : null,
         })
       : await this.repo.update({ id, data: next.data });
@@ -472,6 +485,23 @@ export class SessionService {
       title: 'Buổi học thay đổi lịch/địa điểm',
       content: `${label} — ${changes.join('; ')}`,
     });
+  }
+
+  /** A session logged as already COMPLETED hands out its homework like a completion does. */
+  private async assignHomeworkOnCreate(
+    role: string | null | undefined,
+    session: NonNullable<Awaited<ReturnType<SessionRepository['create']>>>,
+  ) {
+    if (session.status !== 'COMPLETED') return;
+    const homework = { ...session, role };
+    const studentIds = await this.planHomework(homework);
+    if (studentIds.length === 0 || !session.tutorId) return;
+    await this.repo.updateWithHomework({
+      id: session.id,
+      data: {},
+      homework: { tutorId: session.tutorId, studentIds },
+    });
+    await this.notifyHomeworkAssigned(homework, studentIds);
   }
 
   /** Reads only: roster students who have no exercise row for this session yet. */
@@ -594,6 +624,8 @@ export class SessionService {
     // a finished session carries attendance (cascade-deleted) and graded work; keep the record
     if (session.status === 'COMPLETED')
       throw new ConflictException(ERROR_MESSAGES.SESSION_COMPLETED_DELETE_NOT_ALLOWED);
+    if (await this.repo.hasRecords({ sessionId: id }))
+      throw new ConflictException(ERROR_MESSAGES.SESSION_HAS_RECORDS);
 
     const deleted = await this.repo.del({ id });
     if (!deleted) throw new NotFoundException(ERROR_MESSAGES.SESSION_NOT_FOUND);

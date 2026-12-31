@@ -1,6 +1,13 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, uuidList } from '../../database/prisma.service';
+import { advisoryLock } from '../../database/advisory-lock';
+import { GROUP_MAX_PARTICIPANTS } from './chat.schema';
 import { ERROR_MESSAGES } from 'src/data/constants';
 import { canActOnOwned, isAdminRole } from '@packages/helpers/actor.helper';
 
@@ -29,13 +36,10 @@ export class ConversationService {
   constructor(private readonly prisma: PrismaService) {}
 
   private findChatableUsers(where: Prisma.UserWhereInput): Promise<UserRow[]> {
-    return this.prisma.user.findMany({ where, select: CHATABLE_USER_SELECT });
-  }
-
-  private admins(excludeUserId?: string) {
-    return this.findChatableUsers({
-      role: 'ADMIN',
-      ...(excludeUserId && { id: { not: excludeUserId } }),
+    // deactivated accounts are never offered (a NULL flag counts as active)
+    return this.prisma.user.findMany({
+      where: { ...where, OR: [{ isActive: true }, { isActive: null }] },
+      select: CHATABLE_USER_SELECT,
     });
   }
 
@@ -154,18 +158,24 @@ export class ConversationService {
       return this.getConversationById(existing.id, userId);
     }
 
-    const newConv = await this.prisma.conversation.create({
-      data: { type: 'DIRECT', createdBy: userId },
+    // lock the pair and look again: two concurrent requests must not split the history
+    const conversationId = await this.prisma.$transaction(async (tx) => {
+      await advisoryLock(tx, `chat-direct:${[userId, targetUserId].sort().join(':')}`);
+      const raced = await this.findDirectConversation(userId, targetUserId, tx);
+      if (raced) return raced.id;
+      const created = await tx.conversation.create({
+        data: { type: 'DIRECT', createdBy: userId },
+      });
+      await tx.conversationParticipant.createMany({
+        data: [
+          { conversationId: created.id, userId },
+          { conversationId: created.id, userId: targetUserId },
+        ],
+      });
+      return created.id;
     });
 
-    await this.prisma.conversationParticipant.createMany({
-      data: [
-        { conversationId: newConv.id, userId },
-        { conversationId: newConv.id, userId: targetUserId },
-      ],
-    });
-
-    return this.getConversationById(newConv.id, userId);
+    return this.getConversationById(conversationId, userId);
   }
 
   // every member the creator adds must be a user the creator may chat with (same policy as DM)
@@ -191,12 +201,14 @@ export class ConversationService {
     await this.assertCanChatWithAll(userId, others);
     const allIds = [userId, ...others];
 
-    const newConv = await this.prisma.conversation.create({
-      data: { type: 'GROUP', name, createdBy: userId },
-    });
-
-    await this.prisma.conversationParticipant.createMany({
-      data: allIds.map((id) => ({ conversationId: newConv.id, userId: id })),
+    const newConv = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.conversation.create({
+        data: { type: 'GROUP', name, createdBy: userId },
+      });
+      await tx.conversationParticipant.createMany({
+        data: allIds.map((id) => ({ conversationId: created.id, userId: id })),
+      });
+      return created;
     });
 
     return this.getConversationById(newConv.id, userId);
@@ -229,33 +241,65 @@ export class ConversationService {
       return this.getConversationById(existing.id, userId);
     }
 
-    const newConv = await this.prisma.conversation.create({
-      data: {
-        type: 'CLASS',
-        name: classData.name,
-        classId,
-        createdBy: classData.tutorId,
-      },
+    const conversationId = await this.prisma.$transaction(async (tx) => {
+      await advisoryLock(tx, `chat-class:${classId}`);
+      const raced = await tx.conversation.findFirst({
+        where: { classId, type: 'CLASS' },
+        select: { id: true },
+      });
+      const studentRows = await tx.classStudent.findMany({
+        where: { classId },
+        select: { studentId: true },
+      });
+      const participantIds = raced
+        ? isAdmin
+          ? [userId]
+          : []
+        : [
+            ...new Set([
+              classData.tutorId,
+              ...studentRows.map((row) => row.studentId),
+              ...(isAdmin ? [userId] : []),
+            ]),
+          ];
+      const conv =
+        raced ??
+        (await tx.conversation.create({
+          data: { type: 'CLASS', name: classData.name, classId, createdBy: classData.tutorId },
+        }));
+      if (participantIds.length > 0) {
+        await tx.conversationParticipant.createMany({
+          data: participantIds.map((id) => ({ conversationId: conv.id, userId: id })),
+          skipDuplicates: true,
+        });
+      }
+      return conv.id;
     });
 
-    const studentRows = await this.prisma.classStudent.findMany({
-      where: { classId },
-      select: { studentId: true },
+    return this.getConversationById(conversationId, userId);
+  }
+
+  /** Leave a group, or (creator / ADMIN) remove a member. Class and direct chats are not edited here. */
+  async removeParticipant(
+    conversationId: string,
+    userId: string,
+    targetUserId: string,
+    role?: string | null,
+  ) {
+    await this.assertParticipant(conversationId, userId);
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { type: true, createdBy: true },
     });
-
-    const participantIds = [
-      ...new Set([
-        classData.tutorId,
-        ...studentRows.map((s) => s.studentId),
-        ...(isAdmin ? [userId] : []),
-      ]),
-    ];
-
-    await this.prisma.conversationParticipant.createMany({
-      data: participantIds.map((id) => ({ conversationId: newConv.id, userId: id })),
+    const mayRemove =
+      targetUserId === userId || conversation?.createdBy === userId || role === 'ADMIN';
+    if (conversation?.type !== 'GROUP' || !mayRemove) {
+      throw new ForbiddenException(ERROR_MESSAGES.PERMISSION_DENIED);
+    }
+    await this.prisma.conversationParticipant.deleteMany({
+      where: { conversationId, userId: targetUserId },
     });
-
-    return this.getConversationById(newConv.id, userId);
+    return { message: 'Participant removed successfully' };
   }
 
   async addParticipant(conversationId: string, userId: string, newUserId: string) {
@@ -281,6 +325,15 @@ export class ConversationService {
 
     if (existing) {
       return { message: 'User is already a participant' };
+    }
+
+    if (conversation?.type === 'GROUP') {
+      const members = await this.prisma.conversationParticipant.count({
+        where: { conversationId },
+      });
+      // the creator plus GROUP_MAX_PARTICIPANTS others, as at creation
+      if (members > GROUP_MAX_PARTICIPANTS)
+        throw new BadRequestException(ERROR_MESSAGES.CHAT_GROUP_FULL);
     }
 
     await this.prisma.conversationParticipant.create({
@@ -320,8 +373,12 @@ export class ConversationService {
     });
   }
 
-  private async findDirectConversation(userId1: string, userId2: string) {
-    return this.prisma.conversation.findFirst({
+  private async findDirectConversation(
+    userId1: string,
+    userId2: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    return db.conversation.findFirst({
       where: {
         type: 'DIRECT',
         AND: [
@@ -563,23 +620,20 @@ export class ConversationService {
         ).map((c) => c.classId);
 
         if (classIds.length > 0) {
-          const [classmates, tutors, admins] = await Promise.all([
+          const [classmates, tutors] = await Promise.all([
             this.findChatableUsers({
               classEnrollments: { some: { classId: { in: classIds } } },
             }),
             this.findChatableUsers({ classesTaught: { some: { id: { in: classIds } } } }),
-            this.admins(),
           ]);
 
           const seen = new Set<string>();
-          chatableUsers = [...classmates, ...tutors, ...admins].filter((u) => {
+          chatableUsers = [...classmates, ...tutors].filter((u) => {
             if (u.id === userId) return false;
             if (seen.has(u.id)) return false;
             seen.add(u.id);
             return true;
           });
-        } else {
-          chatableUsers = await this.admins(userId);
         }
         break;
       }
@@ -592,19 +646,16 @@ export class ConversationService {
 
         if (tutorClasses.length > 0) {
           const classIds = tutorClasses.map((c) => c.id);
-          const [tutors, admins] = await Promise.all([
-            this.findChatableUsers({ classesTaught: { some: { id: { in: classIds } } } }),
-            this.admins(),
-          ]);
+          const tutors = await this.findChatableUsers({
+            classesTaught: { some: { id: { in: classIds } } },
+          });
 
           const seen = new Set<string>();
-          chatableUsers = [...tutors, ...admins].filter((u) => {
+          chatableUsers = tutors.filter((u) => {
             if (seen.has(u.id)) return false;
             seen.add(u.id);
             return true;
           });
-        } else {
-          chatableUsers = await this.admins(userId);
         }
         break;
       }

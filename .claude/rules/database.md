@@ -28,6 +28,8 @@
   history, and `user` / `third-service` still query through it. Until those move too, a column
   change must be made in **both** `gateway/src/database/schema.ts` and `prisma/schema.prisma`
   (and only one of the two migration histories should be applied to a given database).
+- **`scripts/recreate-db.ts`** drops only the objects created by the tutor migrations (all folders
+  but `0_init`), on a localhost DB where `users`/`grades` already exist.
 - **Query errors**: a row that must exist and doesn't makes Prisma `update`/`delete` throw `P2025`.
   Repositories that used to return `null`/`false` for "no such row" catch it with
   `isRecordNotFound(error)` (`prisma.service.ts`); for deletes prefer `deleteMany({ where })` and

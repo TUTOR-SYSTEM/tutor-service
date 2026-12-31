@@ -11,11 +11,11 @@
  *   node scripts/check-env.mjs docker.env   (dùng tham số vị trí: Node tự bắt cờ --env-file)
  *
  * Nội dung kiểm tra (bám sát các điểm thực sự gây lỗi trong repo):
- *   - Nội suy của docker-compose.yml: POSTGRES_DB/USER/PASSWORD, REDIS_PASSWORD,
- *     RABBITMQ_USER/PASSWORD
+ *   - Nội suy của docker-compose.yml: POSTGRES_DB/USER/PASSWORD, RABBITMQ_TUTOR_PASSWORD
+ *   - resolveCorsOrigins(): CORS_ORIGINS (bắt buộc ở production)
  *   - main.ts: các khoá RPC_KEY_* (>= 32 ký tự)
  *   - getJwtTokensConfig(): JWT_ACCESS_SECRET (hoặc JWT_SECRET)
- *   - Chỉ cảnh báo: CORS_ORIGIN, THIRD_QUEUE, giá trị placeholder trong production
+ *   - Chỉ cảnh báo: THIRD_QUEUE, giá trị placeholder trong production
  *
  * Không bao giờ in giá trị secret — chỉ in tên biến. Biến môi trường của shell được ưu tiên
  * hơn file, đúng thứ tự nội suy của `docker compose --env-file` (shell > --env-file > .env).
@@ -31,9 +31,7 @@ const REQUIRED = [
   ['POSTGRES_DB', 'docker-compose.yml dựng DATABASE_URL từ biến này'],
   ['POSTGRES_USER', 'docker-compose.yml dựng DATABASE_URL từ biến này'],
   ['POSTGRES_PASSWORD', 'docker-compose.yml dựng DATABASE_URL từ biến này'],
-  ['REDIS_PASSWORD', 'docker-compose.yml dựng REDIS_URL từ biến này và Redis yêu cầu mật khẩu'],
-  ['RABBITMQ_USER', 'docker-compose.yml nội suy biến này cho kết nối broker'],
-  ['RABBITMQ_PASSWORD', 'docker-compose.yml nội suy biến này cho kết nối broker'],
+  ['RABBITMQ_TUTOR_PASSWORD', 'docker-compose.yml bắt buộc mật khẩu tài khoản tutor_svc'],
 ];
 
 function parseArgs(argv) {
@@ -143,7 +141,7 @@ function main() {
 
   // ── Kiểm tra định dạng/giá trị ───────────────────────────────────────────
   // S-04: one key per service pair; RPC_ACTOR_SECRET only fills in for a pair whose key is unset.
-  for (const key of ['RPC_KEY_GATEWAY_TUTOR', 'RPC_KEY_TUTOR_THIRD', 'RPC_KEY_TUTOR_USER', 'RPC_ACTOR_SECRET']) {
+  for (const key of ['RPC_KEY_GATEWAY_TUTOR', 'RPC_KEY_THIRD_TUTOR', 'RPC_KEY_TUTOR_USER', 'RPC_ACTOR_SECRET']) {
     const value = get(key);
     if (value && value.length < MIN_SECRET_LENGTH) {
       error(key, `quá ngắn (${value.length} ký tự, cần >= ${MIN_SECRET_LENGTH})`);
@@ -155,7 +153,7 @@ function main() {
     warn('JWT_ACCESS_SECRET', `ngắn hơn ${MIN_SECRET_LENGTH} ký tự — nên dùng secret dài hơn`);
   }
 
-  for (const key of ['POSTGRES_PORT', 'REDIS_PORT']) {
+  for (const key of ['POSTGRES_PORT']) {
     const value = get(key);
     if (value && !isPositiveInteger(value)) {
       error(key, 'phải là số nguyên dương');
@@ -179,8 +177,10 @@ function main() {
   }
 
   // ── Cảnh báo không chặn boot ─────────────────────────────────────────────
-  if (!has('CORS_ORIGIN') && !has('CORS_ORIGINS')) {
-    warn('CORS_ORIGIN', 'chưa đặt — trình duyệt sẽ bị CORS chặn ở môi trường thật');
+  if (!has('CORS_ORIGINS')) {
+    const why = 'chưa đặt — ứng dụng từ chối khởi động ở production';
+    if (nodeEnv === 'production') error('CORS_ORIGINS', why);
+    else warn('CORS_ORIGINS', why);
   }
   if (!has('THIRD_QUEUE')) {
     warn('THIRD_QUEUE', 'chưa đặt — RPC client dùng mặc định third_queue');

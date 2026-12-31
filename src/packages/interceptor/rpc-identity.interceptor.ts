@@ -32,7 +32,8 @@ export class RpcReplayGuard {
 
   async accept(key: string): Promise<boolean> {
     try {
-      return await this.claim(key, Math.ceil(RPC_IDENTITY_MAX_AGE_MS / 1000));
+      // a seal stamped up to MAX_AGE in the future stays valid for 2 x MAX_AGE: outlive it
+      return await this.claim(key, Math.ceil((2 * RPC_IDENTITY_MAX_AGE_MS) / 1000) + 60);
     } catch (error) {
       // Fail closed, but say why: a refused store looks like a replay from the outside.
       this.logger.warn(`Replay counter failed, refusing the message: ${(error as Error).message}`);

@@ -143,6 +143,11 @@ starts an RMQ microservice listener on that same queue. Every owned feature has 
 controller, no RPC — see its own doc comment) rather than an owned domain feature. Use the
 `add-rpc-endpoint` skill (`../.claude/skills/`) on both repos when adding a new pattern.
 
+## Chạy một replica
+
+Chat (`chat.gateway.ts`) giữ room, presence và rate limit trong bộ nhớ tiến trình, chưa có Socket.IO
+adapter dùng chung: chỉ chạy **1 replica**. Muốn scale phải thêm adapter (redis) trước.
+
 ## Environment Variables
 
 | Variable                      | Description                    |

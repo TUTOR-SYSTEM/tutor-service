@@ -2,13 +2,22 @@ import z from 'zod';
 
 const fileUrlSchema = z.object({
   name: z.string().max(255),
-  url: z.string().max(2048),
+  url: z
+    .string()
+    .max(2048)
+    .refine((v) => /^https?:\/\//i.test(v), 'URL must be http or https'),
   key: z.string().min(1).max(512),
 });
 
 const MAX_FILES = 20;
 
-export const exerciseStatusEnum = z.enum(['ASSIGNED', 'SUBMITTED', 'GRADED', 'RESUBMIT']);
+export const exerciseStatusEnum = z.enum([
+  'ASSIGNED',
+  'SUBMITTED',
+  'GRADING',
+  'GRADED',
+  'RESUBMIT',
+]);
 
 export const createExerciseSchema = z.object({
   tutorId: z

@@ -1,12 +1,16 @@
-import { Controller } from '@nestjs/common';
+import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
-import type {
-  CreateSessionDto,
-  CreateSessionsDto,
-  GetSessionsQueryDto,
-  UpdateSessionDto,
-} from '@packages/entities/session';
 import { SessionService } from './session.service';
+import { parseRpcPayload } from '@packages/pipes';
+import { RpcExceptionFilter } from '@packages/filters';
+import {
+  sessionCreateBulkPayloadSchema,
+  sessionCreatePayloadSchema,
+  sessionGetAllPayloadSchema,
+  sessionGetByClassPayloadSchema,
+  sessionIdPayloadSchema,
+  sessionUpdatePayloadSchema,
+} from '@packages/entities/rpc/rpc-payload.schema';
 
 /**
  * Message-pattern mirror of `SessionController` — reached only by the gateway's `TUTOR_SERVICE`
@@ -14,43 +18,52 @@ import { SessionService } from './session.service';
  * `SessionService` the HTTP controller uses; no business logic lives here.
  */
 @Controller()
+@UseFilters(RpcExceptionFilter)
 export class SessionRpcController {
   constructor(private readonly sessionService: SessionService) {}
 
   @MessagePattern('session.create')
-  create(@Payload() payload: { userId: string; role?: string; data: CreateSessionDto }) {
-    return this.sessionService.createSessionService(payload);
+  create(@Payload() payload: unknown) {
+    return this.sessionService.createSessionService(
+      parseRpcPayload(sessionCreatePayloadSchema, payload),
+    );
   }
 
   @MessagePattern('session.createBulk')
-  createBulk(@Payload() payload: { userId: string; role?: string; data: CreateSessionsDto }) {
-    return this.sessionService.createSessionsService(payload);
+  createBulk(@Payload() payload: unknown) {
+    return this.sessionService.createSessionsService(
+      parseRpcPayload(sessionCreateBulkPayloadSchema, payload),
+    );
   }
 
   @MessagePattern('session.getAll')
-  getAll(@Payload() payload: { userId: string; role?: string; query: GetSessionsQueryDto }) {
-    return this.sessionService.getSessionsService(payload);
+  getAll(@Payload() payload: unknown) {
+    return this.sessionService.getSessionsService(
+      parseRpcPayload(sessionGetAllPayloadSchema, payload),
+    );
   }
 
   @MessagePattern('session.getByClass')
-  getByClass(@Payload() payload: { userId: string; role?: string; classId: string }) {
-    return this.sessionService.getSessionsByClassService(payload);
+  getByClass(@Payload() payload: unknown) {
+    return this.sessionService.getSessionsByClassService(
+      parseRpcPayload(sessionGetByClassPayloadSchema, payload),
+    );
   }
 
   @MessagePattern('session.getById')
-  getById(@Payload() payload: { userId: string; role?: string; id: string }) {
-    return this.sessionService.getSessionService(payload);
+  getById(@Payload() payload: unknown) {
+    return this.sessionService.getSessionService(parseRpcPayload(sessionIdPayloadSchema, payload));
   }
 
   @MessagePattern('session.update')
-  update(
-    @Payload() payload: { userId: string; role?: string; id: string; data: UpdateSessionDto },
-  ) {
-    return this.sessionService.updateSessionService(payload);
+  update(@Payload() payload: unknown) {
+    return this.sessionService.updateSessionService(
+      parseRpcPayload(sessionUpdatePayloadSchema, payload),
+    );
   }
 
   @MessagePattern('session.delete')
-  del(@Payload() payload: { userId: string; role?: string; id: string }) {
-    return this.sessionService.delSessionService(payload);
+  del(@Payload() payload: unknown) {
+    return this.sessionService.delSessionService(parseRpcPayload(sessionIdPayloadSchema, payload));
   }
 }

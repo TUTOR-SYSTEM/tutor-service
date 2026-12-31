@@ -1,6 +1,9 @@
-import { Controller, ForbiddenException } from '@nestjs/common';
+import { Controller, ForbiddenException, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import type { GetLearningClassReportsQueryDto } from '@packages/entities/report';
+import { getLearningClassReportsQuerySchema } from '@packages/entities/report/report.schema';
+import { parseRpcPayload } from '@packages/pipes';
+import { RpcExceptionFilter } from '@packages/filters';
 import { checkUuidValid } from '@packages/helpers';
 import { ERROR_MESSAGES } from 'src/data/constants';
 import { UserService } from '../user/user.service';
@@ -15,6 +18,7 @@ import { ReportService } from './report.service';
  * the payload must carry `userId` and that user's role in `users` must be ADMIN (fail closed).
  */
 @Controller()
+@UseFilters(RpcExceptionFilter)
 export class ReportRpcController {
   constructor(
     private readonly reportService: ReportService,
@@ -46,6 +50,8 @@ export class ReportRpcController {
     @Payload() payload: { userId?: string; query: GetLearningClassReportsQueryDto },
   ) {
     await this.assertAdminActor(payload);
-    return this.reportService.getClassReports(payload.query);
+    return this.reportService.getClassReports(
+      parseRpcPayload(getLearningClassReportsQuerySchema, payload.query ?? {}),
+    );
   }
 }

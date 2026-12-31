@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nonNullDate } from '../date.schema';
 
 export const classStatusEnum = z.enum(['OPEN', 'CLOSED', 'UPCOMING']);
 export const sessionFormatEnum = z.enum(['ONLINE', 'OFFLINE']);
@@ -17,8 +18,8 @@ export const createClassSchema = z.object({
   description: z.string().nullable().optional(),
   status: classStatusEnum.default('OPEN').optional(),
   format: sessionFormatEnum.default('OFFLINE').optional(),
-  startTime: z.coerce.date({ message: 'Start time must be a valid date' }),
-  endTime: z.coerce.date({ message: 'End time must be a valid date' }),
+  startTime: nonNullDate('Start time must be a valid date'),
+  endTime: nonNullDate('End time must be a valid date'),
   location: z.string().nullable().optional(),
   curriculumId: z.string().uuid('Invalid curriculum ID').optional().nullable(),
   tutorId: z.string({ message: 'Tutor ID is required' }).uuid('Invalid tutor ID'),
@@ -39,15 +40,13 @@ export const createClassSchema = z.object({
 // without a default so "absent" really means "unchanged".
 // `tutorId` stays optional: only ADMIN may reassign a class (enforced in the service).
 // `null` clears a nullable field (description / location / curriculumId); `undefined` = unchanged.
-export const updateClassSchema = createClassSchema
-  .partial()
-  .extend({
-    tuition: z.coerce.number().min(0).optional(),
-    status: classStatusEnum.optional(),
-    format: sessionFormatEnum.optional(),
-    schedulesId: z.array(z.string().uuid({ message: 'Schedules Id must be uuid ...' })).optional(),
-    studentIds: z.array(z.string().uuid('Invalid student ID')).max(100).optional(),
-  });
+export const updateClassSchema = createClassSchema.partial().extend({
+  tuition: z.coerce.number().min(0).optional(),
+  status: classStatusEnum.optional(),
+  format: sessionFormatEnum.optional(),
+  schedulesId: z.array(z.string().uuid({ message: 'Schedules Id must be uuid ...' })).optional(),
+  studentIds: z.array(z.string().uuid('Invalid student ID')).max(100).optional(),
+});
 
 export const addStudentsSchema = z.object({
   studentIds: z

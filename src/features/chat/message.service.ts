@@ -1,4 +1,4 @@
-import { Injectable, ForbiddenException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService, isRecordNotFound } from '../../database/prisma.service';
 
 @Injectable()
@@ -20,11 +20,12 @@ export class MessageService {
     await this.assertParticipant(conversationId, userId);
 
     const beforeMsg = before
-      ? await this.prisma.message.findUnique({
-          where: { id: before },
+      ? await this.prisma.message.findFirst({
+          where: { id: before, conversationId },
           select: { createdAt: true },
         })
       : null;
+    if (before && !beforeMsg) throw new NotFoundException('Message not found');
 
     const result = await this.prisma.message.findMany({
       where: {
@@ -66,10 +67,16 @@ export class MessageService {
     messageId: string,
     status: 'DELIVERED' | 'READ',
     conversationId: string,
+    readerId?: string,
   ) {
     try {
       return await this.prisma.message.update({
-        where: { id: messageId, conversationId },
+        // nobody marks their own message as read
+        where: {
+          id: messageId,
+          conversationId,
+          ...(readerId && { senderId: { not: readerId } }),
+        },
         data: { status },
       });
     } catch (error) {

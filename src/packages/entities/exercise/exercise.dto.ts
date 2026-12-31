@@ -13,7 +13,7 @@ export type GradeExerciseDto = z.infer<typeof gradeExerciseSchema>;
 export type RequestResubmitExerciseDto = z.infer<typeof requestResubmitExerciseSchema>;
 export type getExerciseDto = z.infer<typeof getExerciseQuerySchema>;
 
-export type ExerciseStatus = 'ASSIGNED' | 'SUBMITTED' | 'GRADED' | 'RESUBMIT';
+export type ExerciseStatus = 'ASSIGNED' | 'SUBMITTED' | 'GRADING' | 'GRADED' | 'RESUBMIT';
 
 export type ExerciseDetailDto = {
   id: string;
@@ -24,6 +24,7 @@ export type ExerciseDetailDto = {
   issueUrls: { name: string; url: string; key: string }[];
   exerciseUrls: { name: string; url: string; key: string }[];
   answerKeyUrls: { name: string; url: string; key: string }[];
+  submittedLate: boolean;
   status: ExerciseStatus;
   score: number | null;
   comment: string | null;

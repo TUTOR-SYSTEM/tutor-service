@@ -16,7 +16,7 @@ import {
   GetClassesQueryDto,
   UpdateClassDto,
 } from '@packages/entities/class';
-import { canActOnOwned, checkUuidValid, generateCode } from '@packages/helpers';
+import { canActOnOwned, checkUuidValid, generateCode, isAdminRole } from '@packages/helpers';
 import { UserService } from '../user/user.service';
 import {
   NOTIFICATION_SYSTEM_ROLE,
@@ -69,7 +69,7 @@ export class ClassService {
         throw new BadRequestException(`${ERROR_MESSAGES.USER_NOT_A_STUDENT}: ${id}`);
       // S16: a tutor only adds students already managed by them. An unassigned student (e.g. a
       // self-registered account) is never claimed by a tutor; an ADMIN assigns it first.
-      if (actor.role === 'TUTOR' && row.tutorId !== actor.userId)
+      if (!isAdminRole(actor.role) && row.tutorId !== actor.userId)
         throw new NotFoundException(`${ERROR_MESSAGES.STUDENT_NOT_FOUND}: ${id}`);
     }
   }
@@ -124,7 +124,9 @@ export class ClassService {
 
     let created: Awaited<ReturnType<ClassRepository['create']>>;
     try {
-      created = await this.repo.create({ data });
+      const row = await this.repo.create({ data });
+      if (!row) throw new BadRequestException(ERROR_MESSAGES.CLASS_NAME_EXISTS);
+      created = row;
     } catch (err) {
       // lost a race with a concurrent create: the unique index is the source of truth
       if (this.isUniqueViolation(err)) {
@@ -229,7 +231,9 @@ export class ClassService {
       id,
       data: classFields,
       studentIds: uniqueIds,
+      maxStudents,
     });
+    if (updated === 'full') throw new BadRequestException(ERROR_MESSAGES.CLASS_CAPACITY_EXCEEDED);
     if (!updated) throw new NotFoundException(ERROR_MESSAGES.CLASS_NOT_FOUND);
     // Gia sư học sinh theo gia sư lớp: user-service ghi, sau khi roster/gia sư lớp đã commit.
     if (uniqueIds || tutorChanged) {
@@ -246,7 +250,7 @@ export class ClassService {
       // who no longer has any enrollment
       const kept = new Set(uniqueIds);
       for (const studentId of [...currentIds].filter((sid) => !kept.has(sid))) {
-        await this.userLink.releaseStudentParent({ id: userId, role }, { classId: id, studentId });
+        await this.releaseStudentLink({ id: userId, role }, { classId: id, studentId });
       }
       const newcomers = uniqueIds.filter((sid) => !currentIds.has(sid));
       await this.notifyEnrolled({ actorId: userId, classData: updated, studentIds: newcomers });
@@ -268,11 +272,18 @@ export class ClassService {
 
     const acting = await this.user.getUserRoleById(userId);
     if (!acting) throw new NotFoundException(ERROR_MESSAGES.USER_NOT_EXIST);
-    return await this.repo.getClasses({
+    const result = await this.repo.getClasses({
       userId,
       role: acting.role ?? undefined,
       query: { ...query },
     });
+    // contact data of classmates is for the owning tutor / admin only (same rule as detail reads)
+    return {
+      ...result,
+      classes: result.classes.map((c) =>
+        canActOnOwned({ userId, role: acting.role }, c.tutorId) ? c : this.toPublicClass(c),
+      ),
+    };
   }
 
   // light ownership gate for child resources (schedule/session): one class row, no roster join.
@@ -363,7 +374,7 @@ export class ClassService {
     }));
   }
 
-  private toPublicClass(classData: ClassDetail) {
+  private toPublicClass<T extends Pick<ClassDetail, 'students'>>(classData: T) {
     return {
       ...classData,
       students: classData.students.map(({ email: _email, phone: _phone, ...student }) => student),
@@ -536,6 +547,18 @@ export class ClassService {
     };
   }
 
+  /** The removal is already committed: a user-service failure must not turn it into an error. */
+  private async releaseStudentLink(
+    actor: { id: string; role?: string | null },
+    link: { classId: string; studentId: string },
+  ) {
+    try {
+      await this.userLink.releaseStudentParent(actor, link);
+    } catch (error) {
+      this.logger.warn(`releaseStudentParent failed: ${(error as Error).message}`);
+    }
+  }
+
   async removeStudentService({
     userId,
     role,
@@ -562,7 +585,7 @@ export class ClassService {
     const removed = await this.repo.removeStudent({ classId, studentId });
     if (removed === 0) throw new NotFoundException(ERROR_MESSAGES.STUDENT_NOT_IN_CLASS);
     // user-service clears the parent link once the student has no enrollment left
-    await this.userLink.releaseStudentParent({ id: userId, role }, { classId, studentId });
+    await this.releaseStudentLink({ id: userId, role }, { classId, studentId });
 
     return { classId, studentId, removed: true };
   }
@@ -594,6 +617,8 @@ export class ClassService {
       throw new ConflictException(ERROR_MESSAGES.CLASS_HAS_STUDENTS);
     if (await this.repo.hasTuitionHistory({ classId: id }))
       throw new ConflictException(ERROR_MESSAGES.CLASS_HAS_TUITION_HISTORY);
+    if (await this.repo.hasCompletedSessions({ classId: id }))
+      throw new ConflictException(ERROR_MESSAGES.CLASS_HAS_COMPLETED_SESSIONS);
 
     const deleted = await this.repo.delClass({ id });
     if (!deleted) throw new NotFoundException(ERROR_MESSAGES.CLASS_NOT_FOUND);
@@ -651,21 +676,23 @@ export class ClassService {
         : [];
     return lessons.map((lesson) => {
       const own = grants.filter((g) => g.lessonId === lesson.id);
-      const released = own.some((g) => g.status === 'COMPLETED');
-      const assigned = new Set(
-        own.flatMap((g) => [...fileUrls(g.theoryUrls), ...fileUrls(g.exerciseUrls)]),
-      );
-      const keep = (files: unknown): unknown[] => {
+      const completed = own.filter((g) => g.status === 'COMPLETED');
+      const released = completed.length > 0;
+      const assignedTheory = new Set(own.flatMap((g) => fileUrls(g.theoryUrls)));
+      const keep = (files: unknown, assigned: Set<string>): unknown[] => {
         if (!Array.isArray(files)) return [];
         const list: unknown[] = files;
         if (released) return list;
         return list.filter((f) => assigned.has((f as { url?: string } | null)?.url ?? ''));
       };
-      // File tutor tải lên ở chính buổi học (không hủy) cũng là file đã giao cho học sinh.
-      const sessionFiles = (key: 'theoryUrls' | 'exerciseUrls'): unknown[] =>
-        own
-          .filter((g) => g.status !== 'CANCELLED')
-          .flatMap((g) => (Array.isArray(g[key]) ? (g[key] as unknown[]) : []));
+      // Theory uploaded on any non-cancelled session is shared; exercises only once it has ended
+      // (same gate as session detail and file access).
+      const theory = own
+        .filter((g) => g.status !== 'CANCELLED')
+        .flatMap((g) => (Array.isArray(g.theoryUrls) ? (g.theoryUrls as unknown[]) : []));
+      const exercises = completed.flatMap((g) =>
+        Array.isArray(g.exerciseUrls) ? (g.exerciseUrls as unknown[]) : [],
+      );
       const merge = (base: unknown[], extra: unknown[]): unknown[] => {
         const seen = new Set(fileUrls(base));
         const added = extra.filter((f) => {
@@ -678,8 +705,8 @@ export class ClassService {
       };
       return {
         ...lesson,
-        theoryUrls: merge(keep(lesson.theoryUrls), sessionFiles('theoryUrls')),
-        exerciseUrls: merge(keep(lesson.exerciseUrls), sessionFiles('exerciseUrls')),
+        theoryUrls: merge(keep(lesson.theoryUrls, assignedTheory), theory),
+        exerciseUrls: merge(keep(lesson.exerciseUrls, new Set()), exercises),
       };
     });
   }
